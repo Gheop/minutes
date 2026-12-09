@@ -22,7 +22,8 @@ HERE = Path(__file__).resolve().parent
 
 def run(binary):
     fixture = HERE / "fixtures" / "call"
-    env = dict(os.environ, MINUTES_PREVIEW_SPEED="1",
+    # Measured with whisper; MINUTES_ENGINE=cohere measures Cohere's preview.
+    env = dict(os.environ, MINUTES_ENGINE=os.environ.get("MINUTES_ENGINE", "whisper"), MINUTES_PREVIEW_SPEED="1",
                MINUTES_PREVIEW_MIC=str(fixture / "mic.ogg"), MINUTES_PREVIEW_COMPUTER=str(fixture / "computer.ogg"))
     out = subprocess.run([binary, "--ignored", "--nocapture", "--exact", "live::tests::preview_follows_a_recording"],
                          env=env, capture_output=True, text=True).stdout
