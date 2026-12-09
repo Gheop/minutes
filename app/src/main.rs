@@ -56,6 +56,8 @@ fn log_to_journal() {
 
 fn main() -> glib::ExitCode {
     let args: Vec<String> = std::env::args().collect();
+    // Before any thread starts: they would race the change.
+    minutes_engine::cohere::tune();
     let command = args.get(1).map(String::as_str);
     // The command-line tools keep their warnings on stderr, for whoever runs them.
     if !matches!(
