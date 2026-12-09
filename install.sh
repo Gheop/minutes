@@ -3,7 +3,7 @@
 # and translations, and the GNOME Shell extension.
 #
 #     ./install.sh                         # build (CPU) and install
-#     ./install.sh --features vulkan       # whisper on the GPU (also the better choice on NVIDIA)
+#     ./install.sh --features vulkan       # on the GPU (also the better choice on NVIDIA), with Cohere Transcribe 2
 #     ./install.sh --features cuda         # whisper on an NVIDIA GPU through CUDA; CUDAARCHS=86 for an RTX 30 series
 #     ./install.sh --autostart             # also start Minutes in the background at login, to notice calls
 #     ./install.sh --uninstall             # remove all of it; meetings and settings stay
@@ -43,6 +43,16 @@ cd "$here"
 cargo build --release --workspace "${features[@]}"
 
 install -Dm755 target/release/minutes "$bin/minutes"
+# Cohere Transcribe 2 through CrispASR, 3 to 4 times faster than whisper for
+# the transcript: with the Vulkan build only, as it runs on the GPU.
+# `engine = "whisper"` in ~/.config/minutes/config.toml keeps whisper.
+if [[ " ${features[*]} " == *vulkan* ]]; then
+    echo "Building CrispASR for Cohere Transcribe 2 (a few minutes the first time)…"
+    rm -rf "$lib/crispasr.new"
+    scripts/build-crispasr.sh "$lib/crispasr.new"
+    rm -rf "$lib/crispasr"
+    mv "$lib/crispasr.new" "$lib/crispasr"
+fi
 # The WebGPU library of the Vulkan build.
 if [ -e target/release/libwebgpu_dawn.so ]; then
     install -Dm644 target/release/libwebgpu_dawn.so "$lib/libwebgpu_dawn.so"
@@ -76,5 +86,6 @@ EOF
 fi
 
 echo "Minutes is installed: find it in the launcher, or run $bin/minutes."
+[ -e "$lib/crispasr/libcrispasr.so" ] && echo "It transcribes with Cohere Transcribe 2; its model (504 MB) downloads with the first transcript."
 $with_autostart && echo "It starts in the background at login, without a window and without the microphone."
 echo "The Shell extension shows up after you log out and back in."
