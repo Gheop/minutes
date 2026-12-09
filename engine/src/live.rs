@@ -109,7 +109,8 @@ impl Preview {
 
     /// Stops the preview, freeing the model (and the GPU memory the final
     /// transcript needs), and returns every line written. Waits for the batch
-    /// being transcribed, a few seconds at most.
+    /// being transcribed, a few seconds at most, and for the voices in the
+    /// last minute or so of the call, under two seconds.
     pub fn finish(mut self) -> Vec<Segment> {
         self.stop.store(true, Ordering::Relaxed);
         self.thread
@@ -233,10 +234,22 @@ fn run(
     // With Cohere, with whisper only when the preview runs the transcript's
     // own model.
     let mut ahead = (cohere.is_some() || aligned).then(Ahead::default);
+    // The speaker model too, on the GPU, so the voices are told apart by the
+    // end of the call. Not on the processor, where it would take the cores
+    // the call needs; not when it still has to be downloaded.
+    let mut voices = ahead
+        .as_ref()
+        .filter(|_| cfg!(feature = "vulkan"))
+        .and_then(|_| crate::nemotron::present())
+        .and_then(|path| {
+            crate::nemotron::Model::load(&path)
+                .map_err(|e| crate::warn(format!("the voices are left for after the call: {e}")))
+                .ok()
+        });
     let mut tick = 0u64;
     let mut next = Instant::now();
     let mut told_slow = false;
-    while !stop.load(Ordering::Relaxed) {
+    'call: while !stop.load(Ordering::Relaxed) {
         tick += 1;
         // Twice a second: whisper gets a stretch a second or so after it ends.
         // The time whisper took counts in the half second, so a slow pass
@@ -244,7 +257,7 @@ fn run(
         next += TICK;
         while Instant::now() < next {
             if stop.load(Ordering::Relaxed) {
-                return written;
+                break 'call;
             }
             std::thread::sleep((next - Instant::now()).min(Duration::from_millis(50)));
         }
@@ -273,6 +286,7 @@ fn run(
         {
             match transcript.step(
                 engine,
+                voices.as_mut(),
                 &mic.samples,
                 &computer.samples,
                 mic.base,
@@ -284,7 +298,7 @@ fn run(
                 Ok(true) => keep_ahead(staging, transcript, language, cohere.is_some()),
                 Ok(false) => {}
                 // Stopped: what is kept stays, the transcript does the rest.
-                Err(_) if stop.load(Ordering::Relaxed) => return written,
+                Err(_) if stop.load(Ordering::Relaxed) => break 'call,
                 Err(e) => {
                     crate::warn(format!("the transcript is left for after the call: {e}"));
                     let _ = std::fs::remove_file(staging.join(AHEAD_FILE));
@@ -419,6 +433,29 @@ fn run(
                     drafts[side] = text;
                 }
             }
+        }
+    }
+    // Stopped: the voices in what is left, so the transcript need not go
+    // over the whole call for them.
+    if stop.load(Ordering::Relaxed)
+        && let (Some(transcript), Some(model)) = (ahead.as_mut(), voices.as_mut())
+    {
+        mic.catch_up();
+        computer.catch_up();
+        let heard = mic.heard().min(computer.heard());
+        levels[0].update(&mic.samples, mic.base, heard);
+        levels[1].update(&computer.samples, computer.base, heard);
+        match transcript.finish_voices(
+            model,
+            &mic.samples,
+            &computer.samples,
+            mic.base,
+            heard,
+            &levels,
+            &Abort::default(),
+        ) {
+            Ok(()) => keep_ahead(staging, transcript, language, cohere.is_some()),
+            Err(e) => crate::warn(format!("the voices are left for after the call: {e}")),
         }
     }
     written

@@ -87,6 +87,17 @@ fn dir() -> PathBuf {
     models_dir().join("nemotron-3-diarization")
 }
 
+/// The model files when they are there: nothing is downloaded.
+pub fn present() -> Option<PathBuf> {
+    let dir = dir();
+    FILES
+        .iter()
+        .all(|(file, min_bytes, _)| {
+            std::fs::metadata(dir.join(file)).is_ok_and(|m| m.is_file() && m.len() >= *min_bytes)
+        })
+        .then(|| dir.join(FILES[0].0))
+}
+
 /// The model files, downloaded first when needed (about 120 MB).
 pub fn ensure(events: &Events, abort: &Abort) -> Result<PathBuf, String> {
     let dir = dir();
@@ -148,19 +159,44 @@ impl Model {
         events: &Events,
         abort: &Abort,
     ) -> Result<Vec<f32>, String> {
-        let spectrum = Spectrum::new(samples);
+        let mut stream = Stream::default();
+        stream.push(samples);
+        self.advance(&mut stream, true, events, abort)?;
+        Ok(stream.probabilities())
+    }
+
+    /// Runs the chunks of `stream` it can: those whose frames, the look
+    /// ahead included, are all in what was given, or with `last` all that is
+    /// left, the end padded as `probabilities` pads it. The chunks are those
+    /// `probabilities` would cut from all the samples at once, so the
+    /// result is the same.
+    pub fn advance(
+        &mut self,
+        stream: &mut Stream,
+        last: bool,
+        events: &Events,
+        abort: &Abort,
+    ) -> Result<(), String> {
+        let total = stream.len();
+        let spectrum = Spectrum::new(&stream.samples, stream.origin);
         let mel = MelFilters::new();
         let factor = self.config.subsampling_factor;
         let n = self.config.num_speakers;
         let h = self.config.hidden_size;
         let frames = spectrum.frames;
-        let valid = samples.len() / HOP;
+        let valid = total / HOP;
         let steps = frames.div_ceil(factor);
+        // Frames whose window lies whole in what was given.
+        let whole = total.checked_sub(N_FFT / 2).map_or(0, |t| t / HOP + 1);
 
-        let mut cache = Cache::new();
-        let mut logits = Vec::with_capacity(steps * factor * n);
-        let mut start = 0;
-        while start < steps {
+        while stream.start < steps {
+            let start = stream.start;
+            if !last
+                && (start + self.config.chunk_length + self.config.chunk_right_context) * factor
+                    > whole
+            {
+                break;
+            }
             if abort.load(Ordering::Relaxed) {
                 return Err(CANCELLED.into());
             }
@@ -171,7 +207,7 @@ impl Model {
             let first = start * factor;
             let features = mel.log_mel(&spectrum, first, (first + rows).min(frames), valid, rows);
 
-            let cached = cache.embeds();
+            let cached = stream.cache.embeds();
             let cached_len = cached.len() / h;
             let total = cached_len + with_lookahead - start;
             let outputs = self
@@ -194,19 +230,71 @@ impl Model {
                     .map_err(ort_error)?;
                 self.config.silence_embeds = silence.to_vec();
             }
-            logits.extend_from_slice(
+            stream.logits.extend_from_slice(
                 &step_logits[cached_len * factor * n..(cached_len + chunk_steps) * factor * n],
             );
             let mut input = cached;
             input.extend_from_slice(chunk_embeds);
-            cache.update(&self.config, &input, step_logits, chunk_steps);
+            stream
+                .cache
+                .update(&self.config, &input, step_logits, chunk_steps);
             let _ = events.send_blocking(Event::Progress(end as f64 / steps as f64));
-            start = end;
+            stream.start = end;
         }
-        Ok(logits[..(frames * n).min(logits.len())]
+        // What the next chunk needs starts half a window, and a sample for
+        // the pre-emphasis, before its first frame.
+        // The last chunk ends past the samples.
+        let needed = (stream.start * factor * HOP)
+            .saturating_sub(N_FFT)
+            .min(total);
+        if needed > stream.origin {
+            stream.samples.drain(..needed - stream.origin);
+            stream.origin = needed;
+        }
+        Ok(())
+    }
+}
+
+/// Audio given to `Model::advance` a piece at a time, as far as it is still
+/// needed, and how far the model is in it.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Stream {
+    /// The samples from `origin` on.
+    samples: Vec<f32>,
+    origin: usize,
+    cache: Cache,
+    logits: Vec<f32>,
+    /// Steps of `subsampling_factor` frames run so far.
+    start: usize,
+}
+
+impl Stream {
+    pub fn push(&mut self, samples: &[f32]) {
+        self.samples.extend_from_slice(samples);
+    }
+
+    /// Samples given in all.
+    pub fn len(&self) -> usize {
+        self.origin + self.samples.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Samples given that the model has not run over yet.
+    pub fn behind(&self) -> usize {
+        self.len()
+            .saturating_sub(self.start * CONFIG.subsampling_factor * HOP)
+    }
+
+    /// What `Model::probabilities` gives, once `advance` ran with `last`.
+    pub fn probabilities(&self) -> Vec<f32> {
+        let frames = 1 + self.len() / HOP;
+        self.logits[..(frames * CONFIG.num_speakers).min(self.logits.len())]
             .iter()
             .map(|l| 1.0 / (1.0 + (-l).exp()))
-            .collect())
+            .collect()
     }
 }
 
@@ -297,13 +385,17 @@ impl MelFilters {
 /// Hann window centred in 512, as squared magnitudes, computed a block of
 /// frames at a time straight from the samples.
 struct Spectrum<'a> {
+    /// The signal from sample `origin` on: what is before is not needed.
     samples: &'a [f32],
+    origin: usize,
+    len: usize,
     window: Vec<f32>,
     frames: usize,
 }
 
 impl<'a> Spectrum<'a> {
-    fn new(samples: &'a [f32]) -> Self {
+    fn new(samples: &'a [f32], origin: usize) -> Self {
+        let len = origin + samples.len();
         let offset = (N_FFT - WIN) / 2;
         let window = (0..N_FFT)
             .map(|i| {
@@ -317,20 +409,23 @@ impl<'a> Spectrum<'a> {
             .collect();
         Self {
             samples,
+            origin,
+            len,
             window,
-            frames: 1 + samples.len() / HOP,
+            frames: 1 + len / HOP,
         }
     }
 
     /// Sample `i` of the pre-emphasised signal, padded by half a window on
     /// both sides.
     fn at(&self, i: usize) -> f32 {
-        let Some(j) = i.checked_sub(N_FFT / 2).filter(|j| *j < self.samples.len()) else {
+        let Some(j) = i.checked_sub(N_FFT / 2).filter(|j| *j < self.len) else {
             return 0.0;
         };
+        let k = j - self.origin;
         match j {
             0 => self.samples[0],
-            _ => self.samples[j] - PREEMPHASIS * self.samples[j - 1],
+            _ => self.samples[k] - PREEMPHASIS * self.samples[k - 1],
         }
     }
 
@@ -354,6 +449,7 @@ impl<'a> Spectrum<'a> {
 }
 
 /// The Arrival-Order Speaker Cache and FIFO, rows of `hidden_size`.
+#[derive(Debug, Default, Clone, PartialEq)]
 struct Cache {
     cache_embeds: Vec<f32>,
     cache_probs: Vec<f32>,
@@ -362,15 +458,6 @@ struct Cache {
 }
 
 impl Cache {
-    fn new() -> Self {
-        Self {
-            cache_embeds: Vec::new(),
-            cache_probs: Vec::new(),
-            fifo: Vec::new(),
-            compressed: false,
-        }
-    }
-
     fn embeds(&self) -> Vec<f32> {
         let mut all = self.cache_embeds.clone();
         all.extend_from_slice(&self.fifo);
@@ -545,4 +632,54 @@ fn pool_probs(logits: &[f32], factor: usize, n: usize) -> Vec<f32> {
         }
     }
     probs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Given a piece at a time, as during a call, the model finds the same
+    /// as given everything at once:
+    /// `MINUTES_TEST_WAV=speech.wav cargo test --release -- --ignored --nocapture pieces`
+    #[test]
+    #[ignore = "needs the speaker model and a recording"]
+    fn pieces_give_what_the_whole_gives() {
+        let Ok(wav) = std::env::var("MINUTES_TEST_WAV") else {
+            return;
+        };
+        let samples = crate::transcribe::load_track(Path::new(&wav)).unwrap();
+        let (events, abort) = (async_channel::unbounded().0, Abort::default());
+        let mut model = Model::load(&present().expect("the speaker model")).unwrap();
+        let whole = model.probabilities(&samples, &events, &abort).unwrap();
+
+        let mut stream = Stream::default();
+        let mut most_kept = 0;
+        // Uneven pieces, from under a second to over a chunk.
+        let sizes = [7_919, 160_000, 3_001, 612_345, 48_000];
+        let (mut at, mut i) = (0, 0);
+        while at < samples.len() {
+            let end = (at + sizes[i % sizes.len()]).min(samples.len());
+            stream.push(&samples[at..end]);
+            model.advance(&mut stream, false, &events, &abort).unwrap();
+            most_kept = most_kept.max(stream.samples.len());
+            (at, i) = (end, i + 1);
+        }
+        model.advance(&mut stream, true, &events, &abort).unwrap();
+        let pieces = stream.probabilities();
+
+        assert_eq!(pieces.len(), whole.len());
+        let differ = whole
+            .iter()
+            .zip(&pieces)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        println!(
+            "{} frames, most apart {differ:e}, at most {:.0} s kept",
+            whole.len() / CONFIG.num_speakers,
+            most_kept as f64 / RATE
+        );
+        assert!(differ < 1e-4, "{differ}");
+        // Only what the next chunk needs is kept.
+        assert!(most_kept < samples.len() / 2);
+    }
 }
