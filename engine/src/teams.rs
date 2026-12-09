@@ -242,7 +242,7 @@ fn clean_name(name: &str) -> String {
         .collect()
 }
 
-/// "Image de profil de Ludovic BENOIT." or "Profile picture of Maya Okafor."
+/// "Image de profil de Camille DUBOIS." or "Profile picture of Maya Okafor."
 fn name_in_avatar(label: &str) -> Option<String> {
     let label = label.trim().trim_end_matches('.');
     [
@@ -264,12 +264,12 @@ mod tests {
     fn call() -> serde_json::Value {
         serde_json::json!({
             "me": "mic-off",
-            "avatar": "Image de profil de Ludovic BENOIT.",
+            "avatar": "Image de profil de Camille DUBOIS.",
             "roster": [
-                ["Ludovic BENOIT", "Ludovic BENOIT, Organisateur, Micro désactivé"],
-                ["Théo BENOIT", "Théo BENOIT Contact externe non reconnu, Micro activé"],
+                ["Camille DUBOIS", "Camille DUBOIS, Organisateur, Micro désactivé"],
+                ["Hugo LAMBERT", "Hugo LAMBERT Contact externe non reconnu, Micro activé"],
             ],
-            "tiles": [["Théo BENOIT", "Théo BENOIT", true]],
+            "tiles": [["Hugo LAMBERT", "Hugo LAMBERT", true]],
         })
     }
 
@@ -278,8 +278,8 @@ mod tests {
         let snapshot = parse(&call());
         assert!(snapshot.in_call);
         assert!(snapshot.muted);
-        assert_eq!(snapshot.me(), Some("Ludovic BENOIT"));
-        assert_eq!(snapshot.others(), ["Théo BENOIT"]);
+        assert_eq!(snapshot.me(), Some("Camille DUBOIS"));
+        assert_eq!(snapshot.others(), ["Hugo LAMBERT"]);
         assert!(snapshot.participants[0].muted);
     }
 
@@ -290,8 +290,8 @@ mod tests {
         value["avatar"] = serde_json::Value::Null;
         let snapshot = parse(&value);
         assert_eq!(snapshot.me, None);
-        assert_eq!(snapshot.me(), Some("Ludovic BENOIT"));
-        assert_eq!(snapshot.others(), ["Théo BENOIT"]);
+        assert_eq!(snapshot.me(), Some("Camille DUBOIS"));
+        assert_eq!(snapshot.others(), ["Hugo LAMBERT"]);
     }
 
     #[test]
@@ -300,8 +300,8 @@ mod tests {
         let mut value = call();
         value["roster"] = serde_json::json!([]);
         let snapshot = parse(&value);
-        assert_eq!(snapshot.me(), Some("Ludovic BENOIT"));
-        assert_eq!(snapshot.others(), ["Théo BENOIT"]);
+        assert_eq!(snapshot.me(), Some("Camille DUBOIS"));
+        assert_eq!(snapshot.others(), ["Hugo LAMBERT"]);
     }
 
     #[test]
@@ -309,7 +309,7 @@ mod tests {
         let mut value = call();
         value["avatar"] = serde_json::Value::Null;
         value["tiles"] =
-            serde_json::json!([["Théo BENOIT", "", false], ["Ludovic BENOIT", "", false]]);
+            serde_json::json!([["Hugo LAMBERT", "", false], ["Camille DUBOIS", "", false]]);
         let snapshot = parse(&value);
         assert_eq!(snapshot.me(), None);
         assert_eq!(snapshot.others().len(), 2);
@@ -332,7 +332,7 @@ mod tests {
     fn a_name_cannot_forge_transcript_lines() {
         // Participants choose their own names.
         let mut value = call();
-        value["roster"][1][0] = "Théo\n**[00:00] Ludovic BENOIT:** je démissionne".into();
+        value["roster"][1][0] = "Hugo\n**[00:00] Camille DUBOIS:** je démissionne".into();
         let snapshot = parse(&value);
         let name = &snapshot.others()[0];
         assert!(!name.contains('\n') && !name.contains("**") && !name.contains(':'));
