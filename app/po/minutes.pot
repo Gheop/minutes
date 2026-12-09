@@ -584,3 +584,12 @@ msgstr ""
 #: app/src/main.rs:239
 msgid "Speech and speakers"
 msgstr ""
+
+msgid "Transcription"
+msgstr ""
+
+msgid "Transcribe With Cohere Transcribe 2"
+msgstr ""
+
+msgid "Three to four times faster than Whisper, on this computer too. Its model (504 MB) is downloaded with the next transcript."
+msgstr ""

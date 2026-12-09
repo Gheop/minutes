@@ -952,6 +952,7 @@ dependencies = [
  "async-channel",
  "glib",
  "libc",
+ "libloading",
  "ort",
  "realfft",
  "serde_json",

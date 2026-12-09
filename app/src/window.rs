@@ -1761,6 +1761,26 @@ impl MinutesWindow {
         group.add(&enabled);
         group.add(&by);
         let page = adw::PreferencesPage::new();
+        // Only where install.sh built CrispASR, with the GPU builds.
+        if minutes_engine::cohere::installed() {
+            let transcription = adw::PreferencesGroup::builder()
+                .title(gettext("Transcription"))
+                .build();
+            let cohere = adw::SwitchRow::builder()
+                .title(gettext("Transcribe With Cohere Transcribe 2"))
+                .subtitle(gettext(
+                    "Three to four times faster than Whisper, on this computer too. Its model (504 MB) is downloaded with the next transcript.",
+                ))
+                .active(minutes_engine::cohere::enabled())
+                .build();
+            cohere.connect_active_notify(|row| {
+                if let Err(e) = minutes_engine::cohere::set_enabled(row.is_active()) {
+                    minutes_engine::warn(format!("could not save the setting: {e}"));
+                }
+            });
+            transcription.add(&cohere);
+            page.add(&transcription);
+        }
         page.add(&group);
         let dialog = adw::PreferencesDialog::new();
         dialog.add(&page);
