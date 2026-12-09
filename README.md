@@ -334,6 +334,7 @@ MIT. See [LICENSE](LICENSE).
 - The Vulkan install builds CrispASR and transcribes with Cohere Transcribe 2 Nano: the transcript of a 74-minute meeting in 113 s instead of 358 s, with as many work terms right; whisper stays for the other installs and languages, and Preferences or `engine = "whisper"` keeps it
 - The words of `prompt` and the names in the call are favoured as Cohere decodes
 - The preview uses Cohere too: drafts 0.2 to 0.3 s behind the speech instead of 1.6 to 1.7 s
+- A meeting records the model that made its transcript, Cohere's included
 - With Teams, the meeting folder keeps who Teams showed speaking (`teams-speaking.json`), to check the transcript's voices against
 - rustls 0.23.46, for its security fixes in the downloads
 - A summary by Claude ran Claude Desktop instead of Claude Code when the app, started with the session, did not see `~/.local/bin`, and kept Claude Desktop's log as the summary: Minutes now looks for Claude Code where it installs itself, and takes no other `claude`

@@ -327,7 +327,7 @@ pub fn transcribe_into(
     let markdown = crate::transcribe::to_markdown(&manifest.title, &date, &transcript);
     let markdown = name_speakers(manifest, &markdown);
     manifest.language = language.to_owned();
-    manifest.model = Some(crate::models::configured());
+    manifest.model = Some(crate::cohere::model_for(language));
     meeting::write(out, manifest).map_err(|e| format!("could not write the meeting: {e}"))?;
     std::fs::write(out.join("transcript.md"), markdown)
         .map_err(|e| format!("could not write the transcript: {e}"))?;

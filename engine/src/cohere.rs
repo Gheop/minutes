@@ -107,6 +107,22 @@ fn wanted() -> bool {
     }
 }
 
+/// The model a transcript is made with: Cohere's, or whisper's.
+pub(crate) fn model_name(cohere: bool) -> String {
+    if cohere {
+        COHERE_NAME.to_owned()
+    } else {
+        crate::models::configured()
+    }
+}
+
+/// The model a transcript in `language` is made with now.
+pub(crate) fn model_for(language: &str) -> String {
+    model_name(Cohere::ready_for(language))
+}
+
+const COHERE_NAME: &str = "cohere-transcribe-2-nano-q8_0";
+
 /// Whether CrispASR is installed, so Cohere can be chosen.
 pub fn installed() -> bool {
     library().is_some()
