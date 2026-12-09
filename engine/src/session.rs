@@ -517,12 +517,12 @@ mod tests {
 
     #[test]
     fn the_other_voices_take_the_names_teams_showed_speaking() {
-        let mut manifest = recording(&["Ludovic", "Remote 1", "Remote 2"]);
+        let mut manifest = recording(&["Camille", "Remote 1", "Remote 2"]);
         manifest.labels = vec!["You 1".into(), "Remote 1".into(), "Remote 2".into()];
         let markdown = "## Transcript\n\n\
             **[00:00] Remote 1:** Bonjour.\n\n\
             **[00:04] Remote 1:** On commence.\n\n\
-            **[00:08] Ludovic:** Oui.\n\n\
+            **[00:08] Camille:** Oui.\n\n\
             **[00:10] Remote 2:** Moi aussi.\n\n\
             **[00:14] Remote 1:** Bien.\n\n\
             **[00:18] Remote 2:** Voilà.\n\n";
@@ -532,18 +532,18 @@ mod tests {
                 let at = half * 500;
                 let who = match at {
                     0..8_000 | 14_000..18_000 => names(&["Jeanne Martin"]),
-                    8_000..10_000 => names(&["Ludovic"]),
+                    8_000..10_000 => names(&["Camille"]),
                     _ => names(&["Paul Durand"]),
                 };
                 (at, who)
             })
             .collect();
-        let named = name_from_teams(&mut manifest, markdown, &speaking, Some("Ludovic"));
-        assert_eq!(manifest.speakers, ["Ludovic", "Jeanne Martin", "Remote 2"]);
+        let named = name_from_teams(&mut manifest, markdown, &speaking, Some("Camille"));
+        assert_eq!(manifest.speakers, ["Camille", "Jeanne Martin", "Remote 2"]);
         assert!(named.contains("**[00:00] Jeanne Martin:** Bonjour."));
         // Paul spoke twice: not enough to be sure.
         assert!(named.contains("**[00:10] Remote 2:** Moi aussi."));
-        assert!(named.contains("**[00:08] Ludovic:** Oui."));
+        assert!(named.contains("**[00:08] Camille:** Oui."));
     }
 
     fn scratch(name: &str) -> PathBuf {
