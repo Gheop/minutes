@@ -5,6 +5,7 @@
 
 pub mod audio;
 pub mod calls;
+pub mod cohere;
 pub mod diarize;
 pub mod export;
 pub mod glossary;

@@ -89,18 +89,19 @@ pub struct Preview {
 
 impl Preview {
     /// Starts previewing the recording in `staging`; what it writes goes to
-    /// `updates`. Without a model for it (see `models::preview`) the preview
-    /// does nothing.
+    /// `updates`. Without a model for it (Cohere, or whisper's: see
+    /// `models::preview`) the preview does nothing.
     pub fn start(
         staging: &Path,
         language: &str,
         updates: async_channel::Sender<Update>,
     ) -> Preview {
         let stop: Abort = Arc::new(AtomicBool::new(false));
-        let thread = crate::models::preview().map(|model| {
+        let model = crate::models::preview();
+        let thread = (model.is_some() || crate::cohere::Cohere::ready_for(language)).then(|| {
             let (staging, language, stop) =
                 (staging.to_path_buf(), language.to_owned(), stop.clone());
-            std::thread::spawn(move || run(&model, &staging, &language, &updates, &stop))
+            std::thread::spawn(move || run(model.as_deref(), &staging, &language, &updates, &stop))
         });
         Preview { stop, thread }
     }
@@ -184,7 +185,7 @@ impl Follow {
 }
 
 fn run(
-    model: &Path,
+    model: Option<&Path>,
     staging: &Path,
     language: &str,
     updates: &async_channel::Sender<Update>,
@@ -192,12 +193,33 @@ fn run(
 ) -> Vec<Segment> {
     // The transcript's model aligns word times; a smaller one for the
     // preview cannot write the transcript.
-    let aligned = crate::models::find().as_deref() == Some(model);
-    let context = match load_preview_whisper(model, aligned) {
-        Ok(context) => context,
-        Err(e) => {
-            crate::warn(format!("no preview: {e}"));
-            return Vec::new();
+    let aligned = model.is_some() && crate::models::find().as_deref() == model;
+    // Cohere when it is installed (see cohere.rs): whisper is then not
+    // loaded, and nothing of the transcript is written during the call, as
+    // Cohere writes all of it in a few minutes afterwards.
+    let cohere = crate::cohere::Cohere::for_preview(language);
+    let context = match (&cohere, model) {
+        (None, Some(model)) => match load_preview_whisper(model, aligned) {
+            Ok(context) => Some(context),
+            Err(e) => {
+                crate::warn(format!("no preview: {e}"));
+                return Vec::new();
+            }
+        },
+        (None, None) => return Vec::new(),
+        (Some(_), _) => None,
+    };
+    let pass = |track: &[f32],
+                from: usize,
+                regions: &[Region],
+                label: &'static str,
+                earlier: &str| {
+        match (&cohere, &context) {
+            (Some(cohere), _) => cohere.preview_lines(track, from, regions, label, language),
+            (None, Some(context)) => preview_pass(
+                context, track, from, regions, label, language, earlier, stop,
+            ),
+            (None, None) => Ok(Vec::new()),
         }
     };
     let (mic_raw, system_raw) = crate::session::raw_tracks(staging);
@@ -208,7 +230,7 @@ fn run(
     let mut written = Vec::new();
     let mut drafts = [String::new(), String::new()];
     let mut levels = [Levels::default(), Levels::default()];
-    let mut ahead = aligned.then(Ahead::default);
+    let mut ahead = (aligned && context.is_some()).then(Ahead::default);
     let mut tick = 0u64;
     let mut next = Instant::now();
     let mut told_slow = false;
@@ -241,9 +263,10 @@ fn run(
         // there are enough of them.
         if tick.is_multiple_of(10)
             && let Some(transcript) = ahead.as_mut()
+            && let Some(context) = &context
         {
             match transcript.step(
-                &context,
+                context,
                 &mic.samples,
                 &computer.samples,
                 mic.base,
@@ -295,21 +318,12 @@ fn run(
                 }
                 continue;
             }
-            let pass = Instant::now();
-            let passed = preview_pass(
-                &context,
-                track,
-                from,
-                &ready,
-                label,
-                language,
-                &earlier[side],
-                stop,
-            );
+            let passing = Instant::now();
+            let passed = pass(track, from, &ready, label, &earlier[side]);
             let end = ready.last().map_or(heard, |r| r.end);
             let behind =
                 Duration::from_secs_f64(heard.saturating_sub(end) as f64 / WHISPER_RATE as f64)
-                    + pass.elapsed();
+                    + passing.elapsed();
             if !told_slow && behind > TOO_SLOW {
                 told_slow = true;
                 let device = crate::transcribe::device_name();
@@ -375,24 +389,15 @@ fn run(
                             onset: open.onset,
                             end: heard,
                         };
-                        let text = preview_pass(
-                            &context,
-                            track,
-                            from,
-                            &[piece],
-                            label,
-                            language,
-                            &earlier[side],
-                            stop,
-                        )
-                        .map(|lines| {
-                            lines
-                                .iter()
-                                .map(|l| l.text.trim())
-                                .collect::<Vec<_>>()
-                                .join(" ")
-                        })
-                        .unwrap_or_default();
+                        let text = pass(track, from, &[piece], label, &earlier[side])
+                            .map(|lines| {
+                                lines
+                                    .iter()
+                                    .map(|l| l.text.trim())
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            })
+                            .unwrap_or_default();
                         (open.start, text)
                     }
                     _ => (heard, String::new()),

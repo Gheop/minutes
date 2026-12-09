@@ -30,6 +30,51 @@ pub fn prompt() -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" "))
 }
 
+/// The same words one by one, for a model that takes a list of words to
+/// favour rather than a text to continue: the `prompt` cut at its
+/// punctuation, without the small words some parts start with ("the SLA"),
+/// then the names. Of a part longer than a few words, a sentence, only the
+/// runs of words with a capital or a digit are kept ("Maya Okafor").
+pub fn words() -> Vec<String> {
+    let names = NAMES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    words_of(crate::models::config_value("prompt").as_deref(), names)
+}
+
+fn words_of(prompt: Option<&str>, names: Vec<String>) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    if let Some(prompt) = prompt {
+        for part in prompt.split([',', '.', ';', ':', '!', '?', '(', ')']) {
+            let mut part: Vec<&str> = part.split_whitespace().collect();
+            while part.len() > 1 && SMALL.contains(&part[0].to_lowercase().as_str()) {
+                part.remove(0);
+            }
+            if part.len() <= 4 {
+                words.push(part.join(" "));
+                continue;
+            }
+            let marked = |w: &&str| w.chars().any(|c| c.is_uppercase() || c.is_ascii_digit());
+            for run in part.chunk_by(|a, b| marked(a) == marked(b)) {
+                if marked(&run[0]) {
+                    words.push(run.join(" "));
+                }
+            }
+        }
+    }
+    words.extend(names);
+    words.retain(|w| !w.is_empty() && !SMALL.contains(&w.to_lowercase().as_str()));
+    let mut seen = std::collections::HashSet::new();
+    words.retain(|w| seen.insert(w.to_lowercase()));
+    words
+}
+
+/// Articles and prepositions of the app's languages: favoured, they would
+/// get a bonus nearly everywhere.
+const SMALL: [&str; 34] = [
+    "the", "a", "an", "of", "le", "la", "les", "l'", "un", "une", "de", "du", "des", "d'", "der",
+    "die", "das", "den", "ein", "eine", "el", "los", "las", "il", "lo", "gli", "o", "os", "as",
+    "het", "een", "van", "do", "da",
+];
+
 pub fn load() -> Vec<(String, String)> {
     crate::models::config_values("fix")
         .into_iter()
@@ -98,7 +143,27 @@ fn replace_words(text: &str, wrong: &str, right: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{fix_markdown, replace_words};
+    use super::{fix_markdown, replace_words, words_of};
+
+    #[test]
+    fn the_words_to_favour_leave_out_small_words_and_sentences() {
+        let prompt = "Budget review with Maya Okafor and Tom Lindqvist: the CAPEX, the SLA, Kubernetes. les specs, de découvrir, dé-soumettre.";
+        assert_eq!(
+            words_of(Some(prompt), vec!["Tom Lindqvist".into(), "Ana".into()]),
+            [
+                "Budget",
+                "Maya Okafor",
+                "Tom Lindqvist",
+                "CAPEX",
+                "SLA",
+                "Kubernetes",
+                "specs",
+                "découvrir",
+                "dé-soumettre",
+                "Ana"
+            ]
+        );
+    }
 
     #[test]
     fn a_fix_in_a_transcript_touches_only_what_was_said() {
