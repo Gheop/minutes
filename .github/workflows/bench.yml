@@ -217,8 +217,12 @@ jobs:
         if: ${{ matrix.half == 'synthetic' }}
         run: python3 bench/write_up.py --model small.en
 
+      # Only once they are all here: the AMI meeting fully downloaded, and
+      # the models, which the app fetched if it wrote a transcript. An empty
+      # cache saved by a failed download kept the pull request from ever
+      # saving a full one: each of its runs downloaded the meeting again.
       - name: Save the models and the AMI meeting
-        if: ${{ always() && matrix.half == 'ami-call' && steps.models.outputs.cache-hit != 'true' }}
+        if: ${{ always() && matrix.half == 'ami-call' && steps.models.outputs.cache-hit != 'true' && hashFiles('bench/.cache/ES2004a/headset-3.wav') != '' && hashFiles('bench-transcripts/**') != '' }}
         uses: actions/cache/save@v6
         with:
           path: |

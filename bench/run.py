@@ -27,6 +27,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
 from itertools import permutations
@@ -188,11 +189,24 @@ def run(binary, args):
     return out.stdout, time.time() - started
 
 
-def fetch(url, target):
+def fetch(url, target, tries=6):
+    """Downloads `url` to `target` once. The AMI mirror answers 503 to about
+    half the requests at times: a server error or a dropped connection is
+    tried again, waiting longer each time (about 2.5 minutes in all)."""
     if not target.exists():
         print(f"  downloading {url.rsplit('/', 1)[-1]}", file=sys.stderr)
         target.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(url, target.with_suffix(".part"))
+        for attempt in range(tries):
+            try:
+                urllib.request.urlretrieve(url, target.with_suffix(".part"))
+                break
+            except (urllib.error.URLError, ConnectionError, TimeoutError) as error:
+                client_error = isinstance(error, urllib.error.HTTPError) and error.code < 500
+                if client_error or attempt == tries - 1:
+                    raise
+                wait = 5 * 2**attempt
+                print(f"  {error}; again in {wait} s", file=sys.stderr)
+                time.sleep(wait)
         target.with_suffix(".part").rename(target)
     return target
 
