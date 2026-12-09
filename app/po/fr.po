@@ -613,3 +613,12 @@ msgstr "Basé sur"
 #: app/src/main.rs:239
 msgid "Speech and speakers"
 msgstr "Parole et locuteurs"
+
+msgid "Transcription"
+msgstr "Transcription"
+
+msgid "Transcribe With Cohere Transcribe 2"
+msgstr "Transcrire avec Cohere Transcribe 2"
+
+msgid "Three to four times faster than Whisper, on this computer too. Its model (504 MB) is downloaded with the next transcript."
+msgstr "Trois à quatre fois plus rapide que Whisper, toujours sur cet ordinateur. Son modèle (504 Mo) se télécharge avec la prochaine transcription."
