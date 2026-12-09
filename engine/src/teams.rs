@@ -194,6 +194,34 @@ pub fn parse(value: &serde_json::Value) -> Snapshot {
 /// recording, names), a sample every half second or so.
 pub type Speaking = [(i64, Vec<String>)];
 
+/// The file in a meeting folder that keeps who Teams showed speaking: one
+/// sample per line, `[milliseconds into the recording, [names]]`. It stays on
+/// this computer with the rest of the meeting, and gives what the voices found
+/// in the audio can be checked against.
+pub const SPEAKING_FILE: &str = "teams-speaking.json";
+
+/// Writes `speaking` into the meeting folder `dir`, unless Teams showed no
+/// one speaking at all.
+pub fn save_speaking(dir: &std::path::Path, speaking: &Speaking) -> std::io::Result<()> {
+    if speaking.iter().all(|(_, names)| names.is_empty()) {
+        return Ok(());
+    }
+    let lines: Vec<String> = speaking
+        .iter()
+        .map(|sample| serde_json::to_string(sample).unwrap_or_default())
+        .collect();
+    std::fs::write(
+        dir.join(SPEAKING_FILE),
+        format!("[\n{}\n]\n", lines.join(",\n")),
+    )
+}
+
+/// What `save_speaking` wrote in `dir`, if anything.
+pub fn read_speaking(dir: &std::path::Path) -> Option<Vec<(i64, Vec<String>)>> {
+    let text = std::fs::read_to_string(dir.join(SPEAKING_FILE)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 /// The one person Teams showed speaking during most of `start_ms..end_ms`:
 /// lit in at least half of the samples where someone was. The outline lags
 /// the voice a little, so the end is stretched by half a second.
@@ -326,6 +354,30 @@ mod tests {
             return;
         };
         println!("{:?}", snapshot(port));
+    }
+
+    #[test]
+    fn who_spoke_is_kept_in_the_meeting_folder_as_it_was_read() {
+        let dir = std::env::temp_dir().join(format!("minutes-speaking-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let quiet = vec![(0, Vec::new()), (500, Vec::new())];
+        save_speaking(&dir, &quiet).unwrap();
+        assert!(
+            !dir.join(SPEAKING_FILE).exists(),
+            "no one spoke: nothing to keep"
+        );
+
+        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let speaking = vec![
+            (0, Vec::new()),
+            (480, names(&["Hugo LAMBERT"])),
+            (1_010, names(&["Hugo LAMBERT", "Maya Okafor"])),
+        ];
+        save_speaking(&dir, &speaking).unwrap();
+        let text = std::fs::read_to_string(dir.join(SPEAKING_FILE)).unwrap();
+        assert_eq!(text.lines().count(), 5, "one sample per line: {text}");
+        assert_eq!(read_speaking(&dir), Some(speaking));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

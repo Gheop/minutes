@@ -118,6 +118,7 @@ Twice a second while recording, Minutes then reads the Teams window: whether you
 - each line of the preview from the other side takes the name of the person Teams showed speaking as it was said;
 - in the transcript, each voice found on the other side takes the name Teams showed during most of its lines (three at least, each name once), and your side takes yours;
 - whisper is told the names of the people in the call, so it spells them as Teams does.
+- who Teams showed speaking is kept in the meeting folder as `teams-speaking.json`, a sample every half second, to check the voices of the transcript against.
 
 People sharing one room system show as that one tile: the transcript then tells their voices apart without naming them.
 
@@ -191,6 +192,7 @@ MIT, like the project it comes from. See [LICENSE](LICENSE).
 
 ### Unreleased
 
+- With Teams, the meeting folder keeps who Teams showed speaking (`teams-speaking.json`), to check the transcript's voices against
 - rustls 0.23.46, for its security fixes in the downloads
 - A summary by Claude ran Claude Desktop instead of Claude Code when the app, started with the session, did not see `~/.local/bin`, and kept Claude Desktop's log as the summary: Minutes now looks for Claude Code where it installs itself, and takes no other `claude`
 

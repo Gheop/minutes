@@ -862,6 +862,9 @@ impl MinutesWindow {
             minutes_engine::warn(format!("could not make {}: {e}", out.display()));
         }
         self.save_preview(&out, &note, lines, &speaking);
+        if let Err(e) = teams::save_speaking(&out, &speaking) {
+            minutes_engine::warn(format!("could not keep who Teams showed speaking: {e}"));
+        }
         let speakers = {
             let seen = self.imp().teams.borrow();
             [
