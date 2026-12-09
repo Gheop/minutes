@@ -10,11 +10,11 @@
 set -euo pipefail
 
 dest=${1:?usage: $0 <folder for libcrispasr.so>}
-# Words to favour for Cohere (CrispStrobe/CrispASR#642), on top of upstream
-# main: fixed, so what is built is what was measured. The fork's tag
-# minutes-pin-1 keeps this commit should the branch be rewritten.
-repo=https://github.com/Gheop/CrispASR.git
-commit=f07cdbd67bd5bc8c4ba4491e301a3a47ab0a5e3f
+# Upstream main with the words to favour for Cohere (CrispStrobe/CrispASR#642)
+# and its fix for digital silence (#644): fixed, so what is built is what was
+# measured.
+repo=https://github.com/CrispStrobe/CrispASR.git
+commit=721345254dc4b6970d8fde8ab0ac83d64d9288b6
 spirv_repo=https://github.com/KhronosGroup/SPIRV-Headers.git
 spirv_tag=vulkan-sdk-1.4.363.0
 
