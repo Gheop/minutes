@@ -10,6 +10,7 @@ repository.workspace = true
 async-channel.workspace = true
 glib.workspace = true
 libc = "0.2.189"
+libloading = "0.8.9"
 ort = "2.0.0-rc.13"
 realfft = "3"
 serde_json.workspace = true

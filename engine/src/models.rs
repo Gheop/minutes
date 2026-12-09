@@ -246,6 +246,47 @@ pub fn ensure(events: &Events, abort: &Abort) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+/// Cohere Transcribe 2 Nano, quantized to 8 bits for CrispASR (see
+/// `cohere.rs`): 504 MB, from huggingface.co/cstr's conversion of
+/// CohereLabs/cohere-transcribe-2.0-nano (Apache 2.0), at a fixed revision.
+const COHERE_FILE: &str = "cohere-transcribe-2-nano-q8_0.gguf";
+const COHERE_REVISION: &str = "3288e3c84a0c6deb017035da4ff25406c2874f4e";
+const COHERE_SHA256: &str = "190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037";
+const COHERE_BYTES: u64 = 504_498_240;
+
+/// Cohere's model file, when it is on disk: `MINUTES_COHERE_MODEL`, else
+/// the app's model folder.
+pub fn cohere() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("MINUTES_COHERE_MODEL") {
+        return Some(PathBuf::from(path));
+    }
+    let path = models_dir().join(COHERE_FILE);
+    std::fs::metadata(&path)
+        .is_ok_and(|m| m.len() == COHERE_BYTES)
+        .then_some(path)
+}
+
+/// Cohere's model file, downloaded first when needed. Blocking.
+pub fn ensure_cohere(events: &Events, abort: &Abort) -> Result<PathBuf, String> {
+    let _one_at_a_time = DOWNLOADING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(path) = cohere() {
+        return Ok(path);
+    }
+    let target = models_dir().join(COHERE_FILE);
+    download(
+        &format!(
+            "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/{COHERE_REVISION}/{COHERE_FILE}"
+        ),
+        &target,
+        "Downloading model",
+        COHERE_BYTES,
+        COHERE_SHA256,
+        events,
+        abort,
+    )?;
+    Ok(target)
+}
+
 /// The attention-head preset for word times; None for a model file of unknown kind.
 pub fn dtw_preset() -> Option<DtwModelPreset> {
     known(&configured()).map(|m| m.preset.clone())
