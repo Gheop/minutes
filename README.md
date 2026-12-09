@@ -121,7 +121,7 @@ live_model = "small"
 
 ### Get the transcript soon after Stop
 
-With the preview on the transcript's own model, Minutes writes most of the final transcript during the call. Every 20 s of speech, whisper transcribes it with the final settings. After Stop, only the last stretches are left, and then the voices are told apart over the whole call.
+With the preview on the transcript's own model, or on Cohere (see [Cohere Transcribe 2](#cohere-transcribe-2)), Minutes writes most of the final transcript during the call. Every 20 s of speech, whisper transcribes it with the final settings. After Stop, only the last stretches are left, and then the voices are told apart over the whole call.
 
 On two recorded meetings of 57 and 63 minutes, the transcript was ready 31 and 34 s after Stop, instead of 312 and 302 s. The words differ a little from a transcript made at the end: 5 % on one meeting, 24 % on the other. Most differences are "euh", "bah" and "ouais", and commas. If this work fails or falls behind, the transcript after Stop does the rest from the recording.
 
@@ -235,7 +235,7 @@ Both gave the same speaker to 98.4 to 99.2 % of the words they both wrote.
 - It knows 14 languages, the 7 of Minutes among them. As it does not say which one it heard, "Detect Automatically" tells the language from the transcript's own words.
 - The words to check after a meeting come from its token probabilities, as with whisper. It is surer of itself (8 % of its words below 0.9, against 40 % for whisper), so there are fewer: on 20 minutes of a meeting, 6 instead of 10, half of them the same.
 - The preview uses it too, without whisper. Replaying four minutes of a meeting, the finished lines came as soon as with whisper (3.2 to 3.4 s behind the speech at the median), and the grey draft 0.2 to 0.3 s behind instead of 1.6 to 1.7 s (90th percentile).
-- Nothing of the transcript is written during the call: it is all made after Stop, about 2 minutes for an hour and a quarter. Whisper, working during the call, had it ready about 30 s after Stop, but kept the GPU busy all along.
+- It writes the transcript during the call, as whisper does, but 60 s of speech at a time: it carries no context from one batch to the next, and with whisper's 20 s it wrote 124 of the 130 work terms it writes after the call, against 127 with 60 s. Replaying the 74-minute meeting, the transcript was ready 56 s after Stop instead of 121 s, about 50 s of which go to telling the voices apart over the whole call; Cohere worked 82 s in all during it. Replaying 10 minutes at their own pace, the transcript was ready 10 s after Stop, and the preview's lines still came 2.7 s behind the speech at the median.
 - It loops now and then on a sentence: a sentence of 3 words or more said again right after itself is dropped. On digital silence (a microphone muted at the system level) it invents a sentence over and over; those stretches are never given to it ([CrispASR#643](https://github.com/CrispStrobe/CrispASR/issues/643)).
 
 Whisper is still there: for the languages Cohere does not know, when CrispASR is not installed (the CPU and CUDA installs), and when you turn it off in Preferences or with `engine = "whisper"` in the config. `MINUTES_ENGINE=whisper` does so for one run; the bench keeps to whisper unless `MINUTES_ENGINE=cohere`.
@@ -334,6 +334,7 @@ MIT. See [LICENSE](LICENSE).
 - The Vulkan install builds CrispASR and transcribes with Cohere Transcribe 2 Nano: the transcript of a 74-minute meeting in 113 s instead of 358 s, with as many work terms right; whisper stays for the other installs and languages, and Preferences or `engine = "whisper"` keeps it
 - The words of `prompt` and the names in the call are favoured as Cohere decodes
 - The preview uses Cohere too: drafts 0.2 to 0.3 s behind the speech instead of 1.6 to 1.7 s
+- Cohere also writes the transcript during the call: a 74-minute meeting is ready 56 s after Stop instead of 121 s
 - A meeting records the model that made its transcript, Cohere's included
 - With Teams, the meeting folder keeps who Teams showed speaking (`teams-speaking.json`), to check the transcript's voices against
 - rustls 0.23.46, for its security fixes in the downloads

@@ -21,23 +21,24 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::transcribe::{
-    Abort, Ahead, Downsampler, FRAME, Levels, Region, Segment, WHISPER_RATE, load_preview_whisper,
-    preview_pass, preview_regions, raw_to_mono,
+    Abort, Ahead, Downsampler, Engine, FRAME, Levels, Region, Segment, WHISPER_RATE,
+    load_preview_whisper, preview_pass, preview_regions, raw_to_mono,
 };
 
 /// Where `Ahead` is kept in the staging folder.
 pub const AHEAD_FILE: &str = "live.json";
 
 /// What of the other side was transcribed during the call recorded in
-/// `staging`, when made with the transcript's model and `language`.
+/// `staging`, when made with the model that will write the transcript and
+/// with `language`.
 pub fn ahead_in(staging: &Path, language: &str) -> Option<Ahead> {
     let bytes = std::fs::read(staging.join(AHEAD_FILE)).ok()?;
     let value = serde_json::from_slice(&bytes).ok()?;
-    Ahead::from_json(&value, &crate::models::configured(), language)
+    Ahead::from_json(&value, &crate::cohere::model_for(language), language)
 }
 
-fn keep_ahead(staging: &Path, ahead: &Ahead, language: &str) {
-    let json = ahead.to_json(&crate::models::configured(), language);
+fn keep_ahead(staging: &Path, ahead: &Ahead, language: &str, cohere: bool) {
+    let json = ahead.to_json(&crate::cohere::model_name(cohere), language);
     // Written whole then renamed: a crash mid-write leaves the last one.
     let partial = staging.join(format!("{AHEAD_FILE}.partial"));
     if let Err(e) = std::fs::write(&partial, json.to_string())
@@ -195,8 +196,7 @@ fn run(
     // preview cannot write the transcript.
     let aligned = model.is_some() && crate::models::find().as_deref() == model;
     // Cohere when it is installed (see cohere.rs): whisper is then not
-    // loaded, and nothing of the transcript is written during the call, as
-    // Cohere writes all of it in a few minutes afterwards.
+    // loaded, and Cohere also writes the transcript as the call goes on.
     let cohere = crate::cohere::Cohere::for_preview(language);
     let context = match (&cohere, model) {
         (None, Some(model)) => match load_preview_whisper(model, aligned) {
@@ -230,7 +230,9 @@ fn run(
     let mut written = Vec::new();
     let mut drafts = [String::new(), String::new()];
     let mut levels = [Levels::default(), Levels::default()];
-    let mut ahead = (aligned && context.is_some()).then(Ahead::default);
+    // With Cohere, with whisper only when the preview runs the transcript's
+    // own model.
+    let mut ahead = (cohere.is_some() || aligned).then(Ahead::default);
     let mut tick = 0u64;
     let mut next = Instant::now();
     let mut told_slow = false;
@@ -263,10 +265,14 @@ fn run(
         // there are enough of them.
         if tick.is_multiple_of(10)
             && let Some(transcript) = ahead.as_mut()
-            && let Some(context) = &context
+            && let Some(engine) = match (&cohere, &context) {
+                (Some(cohere), _) => Some(Engine::Cohere(cohere)),
+                (None, Some(context)) => Some(Engine::Whisper(context)),
+                (None, None) => None,
+            }
         {
             match transcript.step(
-                context,
+                engine,
                 &mic.samples,
                 &computer.samples,
                 mic.base,
@@ -275,7 +281,7 @@ fn run(
                 language,
                 stop,
             ) {
-                Ok(true) => keep_ahead(staging, transcript, language),
+                Ok(true) => keep_ahead(staging, transcript, language, cohere.is_some()),
                 Ok(false) => {}
                 // Stopped: what is kept stays, the transcript does the rest.
                 Err(_) if stop.load(Ordering::Relaxed) => return written,
@@ -609,6 +615,37 @@ mod tests {
                 delays[delays.len() * 9 / 10],
                 delays[delays.len() - 1]
             );
+        }
+        // MINUTES_PREVIEW_TRANSCRIPT=out.md: then the transcript, as the app
+        // makes it after Stop, with what was transcribed during the call.
+        if let Ok(out) = std::env::var("MINUTES_PREVIEW_TRANSCRIPT") {
+            let stopped = std::time::Instant::now();
+            let mic = crate::transcribe::load_track(&mic_path).unwrap();
+            let computer = crate::transcribe::load_track(&computer_path).unwrap();
+            let ahead = ahead_in(&staging, &language);
+            println!(
+                "kept from the call: {}",
+                ahead.as_ref().map_or("nothing".into(), Ahead::summary)
+            );
+            let (events, abort) = (async_channel::unbounded().0, Default::default());
+            let transcript = crate::transcribe::transcribe_with(
+                &mic,
+                &computer,
+                &language,
+                ahead.as_ref(),
+                &events,
+                &abort,
+            )
+            .unwrap();
+            println!(
+                "transcript after Stop: {:.1} s",
+                stopped.elapsed().as_secs_f64()
+            );
+            std::fs::write(
+                out,
+                crate::transcribe::to_markdown("Replay", "", &transcript),
+            )
+            .unwrap();
         }
         let _ = std::fs::remove_dir_all(&staging);
         assert!(!lines.is_empty());
