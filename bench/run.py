@@ -24,6 +24,7 @@ Only Python's standard library is needed, plus ffmpeg for AMI.
 import argparse
 import json
 import re
+import os
 import subprocess
 import sys
 import time
@@ -183,7 +184,10 @@ def score_turns(turns, truth, step=0.1):
 
 def run(binary, args):
     started = time.time()
-    out = subprocess.run([binary, *args], capture_output=True, text=True)
+    # The thresholds were set with whisper: Cohere, where it is installed,
+    # is benched only when asked for (MINUTES_ENGINE=cohere).
+    env = {**os.environ, "MINUTES_ENGINE": os.environ.get("MINUTES_ENGINE", "whisper")}
+    out = subprocess.run([binary, *args], capture_output=True, text=True, env=env)
     if out.returncode != 0:
         raise RuntimeError(out.stderr.strip().splitlines()[-1] if out.stderr.strip() else "failed")
     return out.stdout, time.time() - started
