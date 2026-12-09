@@ -218,6 +218,7 @@ MIT, like the project it comes from. See [LICENSE](LICENSE).
 - The Vulkan install builds CrispASR and transcribes with Cohere Transcribe 2 Nano: the transcript of a 74-minute meeting in 113 s instead of 358 s, with as many work terms right; whisper stays for the other installs and languages, and Preferences or `engine = "whisper"` keeps it
 - The words of `prompt` and the names in the call are favoured as Cohere decodes
 - The preview uses Cohere too: drafts 0.2 to 0.3 s behind the speech instead of 1.6 to 1.7 s
+- A meeting records the model that made its transcript, Cohere's included
 
 ### v0.16.3 — Virtual machines are not calls (2026-10-16)
 
