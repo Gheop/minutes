@@ -77,14 +77,7 @@ impl Manifest {
                     .collect(),
                 _ => vec![DEFAULT_YOU.to_owned(), DEFAULT_REMOTE.to_owned()],
             },
-            labels: value["labels"]
-                .as_array()
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default(),
+            labels: strings(&value["labels"]),
             imported: value["imported"].as_str().map(str::to_owned),
             speaker_count: value["speaker_count"].as_u64().map(|n| n as usize),
             model: value["model"].as_str().map(str::to_owned),
@@ -143,6 +136,16 @@ pub fn relabel_all(markdown: &str, renames: &[(String, String)]) -> String {
         text = relabel(&text, &format!("\u{1}{i}\u{1}"), to);
     }
     text
+}
+
+/// The strings of a JSON array; none when it is not one.
+pub(crate) fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect()
 }
 
 fn name(value: &Value, fallback: &str) -> String {

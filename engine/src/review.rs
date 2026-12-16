@@ -337,19 +337,14 @@ pub fn load(dir: &Path) -> Vec<Doubt> {
     };
     let list: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap_or_default();
     list.iter()
-        .filter_map(|d| {
-            Some(Doubt {
-                spellings: d["spellings"]
-                    .as_array()?
-                    .iter()
-                    .filter_map(|s| s.as_str().map(str::to_owned))
-                    .collect(),
-                count: d["count"].as_u64().unwrap_or(1) as usize,
-                at_ms: d["at_ms"].as_i64().unwrap_or(0),
-                line: d["line"].as_str().unwrap_or("").to_owned(),
-                sure: d["sure"].as_f64().unwrap_or(1.0) as f32,
-            })
+        .map(|d| Doubt {
+            spellings: crate::meeting::strings(&d["spellings"]),
+            count: d["count"].as_u64().unwrap_or(1) as usize,
+            at_ms: d["at_ms"].as_i64().unwrap_or(0),
+            line: d["line"].as_str().unwrap_or("").to_owned(),
+            sure: d["sure"].as_f64().unwrap_or(1.0) as f32,
         })
+        // Without spellings, or not a list of them: nothing to ask about.
         .filter(|d| !d.spellings.is_empty())
         .collect()
 }

@@ -94,12 +94,7 @@ impl Note {
             started_at: value["started_at"].as_i64()?,
             format: Format::from_key(value["format"].as_str().unwrap_or("mono")),
             language: value["language"].as_str().unwrap_or("auto").to_owned(),
-            names: value["names"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|n| n.as_str().map(str::to_owned))
-                .collect(),
+            names: meeting::strings(&value["names"]),
         })
     }
 }
