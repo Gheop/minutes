@@ -2259,10 +2259,7 @@ pub fn cli_file(args: &[String]) -> glib::ExitCode {
 
 /// A transcript made from the command line, dated now.
 fn markdown_now(transcript: &Transcript) -> String {
-    let date = glib::DateTime::now_local()
-        .and_then(|t| t.format("%Y-%m-%d %H:%M"))
-        .map(|s| s.to_string())
-        .unwrap_or_default();
+    let date = crate::local_time(glib::real_time() / 1_000_000, "%Y-%m-%d %H:%M");
     to_markdown("Transcript", &date, transcript)
 }
 

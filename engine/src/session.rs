@@ -134,10 +134,7 @@ pub fn unfinished(root: &Path) -> Vec<PathBuf> {
 /// The folder for a meeting: `<YYYYMMDDHHMM> <title>` under `root`, so the
 /// folders sort by date.
 pub fn meeting_dir(root: &Path, started_at: i64, title: &str) -> PathBuf {
-    let stamp = glib::DateTime::from_unix_local(started_at)
-        .and_then(|t| t.format("%Y%m%d%H%M"))
-        .map(|s| s.to_string())
-        .unwrap_or_default();
+    let stamp = crate::local_time(started_at, "%Y%m%d%H%M");
     let name = format!("{stamp} {}", meeting::safe_name(title));
     // Two recordings in the same minute with the same title: the second gets
     // "… 2" rather than the first one's folder. The folder of this very
@@ -320,10 +317,7 @@ pub fn transcribe_into(
         events,
         abort,
     )?;
-    let date = glib::DateTime::from_unix_local(manifest.started_at)
-        .and_then(|t| t.format("%Y-%m-%d %H:%M"))
-        .map(|s| s.to_string())
-        .unwrap_or_default();
+    let date = crate::local_time(manifest.started_at, "%Y-%m-%d %H:%M");
     let markdown = crate::transcribe::to_markdown(&manifest.title, &date, &transcript);
     let markdown = name_speakers(manifest, &markdown);
     manifest.language = language.to_owned();

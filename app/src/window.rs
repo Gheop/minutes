@@ -1519,10 +1519,7 @@ impl MinutesWindow {
         if lines.is_empty() {
             return;
         }
-        let date = glib::DateTime::from_unix_local(note.started_at)
-            .and_then(|t| t.format("%Y-%m-%d %H:%M"))
-            .map(|s| s.to_string())
-            .unwrap_or_default();
+        let date = minutes_engine::local_time(note.started_at, "%Y-%m-%d %H:%M");
         // With the names Teams gave, as the preview showed them.
         let lines = lines
             .into_iter()
@@ -2125,10 +2122,7 @@ pub fn clock(secs: u64) -> String {
 }
 
 fn date_of(started_at: i64) -> String {
-    glib::DateTime::from_unix_local(started_at)
-        .and_then(|t| t.format("%x %H:%M"))
-        .map(|s| s.to_string())
-        .unwrap_or_default()
+    minutes_engine::local_time(started_at, "%x %H:%M")
 }
 
 /// The engine names its stages in English; show them in the user's language.

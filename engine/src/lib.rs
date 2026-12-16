@@ -31,6 +31,15 @@ pub fn warn(message: impl std::fmt::Display) {
     glib::g_warning!(APP_NAME, "{}", message);
 }
 
+/// `unix` (seconds) in local time, as `format` (strftime) gives it; empty
+/// when it cannot be.
+pub fn local_time(unix: i64, format: &str) -> String {
+    glib::DateTime::from_unix_local(unix)
+        .and_then(|t| t.format(format))
+        .map(|s| s.to_string())
+        .unwrap_or_default()
+}
+
 /// Moves the config, the models and the recordings waiting in the cache from
 /// the paths they had under the old name. Called at start, before anything
 /// reads them; does nothing once they have moved.
