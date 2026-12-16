@@ -334,6 +334,17 @@ pub(crate) struct Region {
     pub(crate) end: usize,
 }
 
+impl Region {
+    /// The region with `f` applied to each of its bounds.
+    pub(crate) fn map(self, f: impl Fn(usize) -> usize) -> Region {
+        Region {
+            start: f(self.start),
+            onset: f(self.onset),
+            end: f(self.end),
+        }
+    }
+}
+
 pub(crate) const FRAME: usize = WHISPER_RATE * 30 / 1000;
 
 /// Frames of `track` with sound in them: above four times its own noise floor.
@@ -709,16 +720,7 @@ pub(crate) fn preview_regions(
         &frames_above(&computer, frames(&computer), threshold(1)),
         computer.len(),
     );
-    let moved = |regions: Vec<Region>| {
-        regions
-            .into_iter()
-            .map(|r| Region {
-                start: r.start + from,
-                onset: r.onset + from,
-                end: r.end + from,
-            })
-            .collect()
-    };
+    let moved = |regions: Vec<Region>| regions.into_iter().map(|r| r.map(|x| x + from)).collect();
     (mic, moved(mic_regions), computer, moved(computer_regions))
 }
 
@@ -739,14 +741,7 @@ pub(crate) fn preview_pass(
 ) -> Result<Vec<Segment>, String> {
     let quiet = async_channel::unbounded().0;
     let speakers = Speakers::Side(label, Vec::new());
-    let regions: Vec<Region> = regions
-        .iter()
-        .map(|r| Region {
-            start: r.start - from,
-            onset: r.onset - from,
-            end: r.end - from,
-        })
-        .collect();
+    let regions: Vec<Region> = regions.iter().map(|r| r.map(|x| x - from)).collect();
     let shift = sample_to_ms(from);
     side_pass(
         context,
@@ -1632,11 +1627,7 @@ fn left_after(regions: &[Region], done: usize) -> Vec<Region> {
         .iter()
         .filter(|r| r.end > done)
         .filter(|r| r.start >= done || r.end - done >= WHISPER_RATE / 2)
-        .map(|r| Region {
-            start: r.start.max(done),
-            onset: r.onset.max(done),
-            end: r.end,
-        })
+        .map(|r| r.map(|x| x.max(done)))
         .collect()
 }
 
@@ -2342,10 +2333,7 @@ mod tests {
             ends(&mic_regions),
             ends(&own_speech_regions(&levelled.0, &levelled.1))
         );
-        assert_eq!(
-            ends(&computer_regions),
-            ends(&speech_regions(&levelled.1))
-        );
+        assert_eq!(ends(&computer_regions), ends(&speech_regions(&levelled.1)));
     }
 
     #[test]

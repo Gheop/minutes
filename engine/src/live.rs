@@ -447,11 +447,7 @@ fn pending(regions: &[Region], done: usize) -> Vec<Region> {
     regions
         .iter()
         .filter(|r| r.end > done)
-        .map(|r| Region {
-            start: r.start.max(done),
-            onset: r.onset.max(done),
-            end: r.end,
-        })
+        .map(|r| r.map(|x| x.max(done)))
         .collect()
 }
 
