@@ -198,7 +198,7 @@ fn ms_to_sample(ms: i64) -> usize {
     ms.max(0) as usize * WHISPER_RATE / 1000
 }
 
-fn sample_to_ms(sample: usize) -> i64 {
+pub(crate) fn sample_to_ms(sample: usize) -> i64 {
     (sample * 1000 / WHISPER_RATE) as i64
 }
 

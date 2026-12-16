@@ -386,11 +386,10 @@ fn run(
                     _ => (heard, String::new()),
                 };
                 if text != drafts[side] {
-                    let ms = |samples: usize| (samples * 1000 / WHISPER_RATE) as i64;
                     let _ = updates.send_blocking(Update::Draft {
                         speaker: label,
-                        start_ms: ms(start),
-                        heard_ms: ms(heard),
+                        start_ms: crate::transcribe::sample_to_ms(start),
+                        heard_ms: crate::transcribe::sample_to_ms(heard),
                         text: text.clone(),
                     });
                     drafts[side] = text;
@@ -448,7 +447,6 @@ fn open_stretch(regions: &[Region], done: usize, heard: usize) -> Option<Region>
 
 /// The start of the quietest 30 ms of `track[from..to]`: a pause between words.
 fn quietest(track: &[f32], from: usize, to: usize) -> usize {
-    const FRAME: usize = WHISPER_RATE * 30 / 1000;
     let to = to.min(track.len());
     (from..to.saturating_sub(FRAME))
         .step_by(FRAME)
