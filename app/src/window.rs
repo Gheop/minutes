@@ -108,8 +108,6 @@ mod imp {
         #[template_child]
         pub mute_button: TemplateChild<gtk::Button>,
         #[template_child]
-        pub transcribing_page: TemplateChild<adw::StatusPage>,
-        #[template_child]
         pub progress: TemplateChild<gtk::ProgressBar>,
         #[template_child]
         pub transcript: TemplateChild<gtk::ListBox>,
