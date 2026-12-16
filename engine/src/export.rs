@@ -25,23 +25,6 @@ impl Format {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Format::Mono => "Mono",
-            Format::Stereo => "Stereo (mic left, computer right)",
-            Format::Separate => "Separate files",
-        }
-    }
-
-    /// For the one-line summary on the done page.
-    pub fn short_label(self) -> &'static str {
-        match self {
-            Format::Mono => "Mono",
-            Format::Stereo => "Stereo",
-            Format::Separate => "Separate files",
-        }
-    }
-
     pub fn from_key(key: &str) -> Format {
         Format::ALL
             .into_iter()
