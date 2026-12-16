@@ -17,7 +17,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use crate::transcribe::{Abort, CANCELLED, Event, Events};
+use crate::transcribe::{Abort, CANCELLED, Event, Events, emit, hex};
 
 /// llama.cpp's own build for Linux with Vulkan, which runs on NVIDIA, AMD
 /// and Intel GPUs alike, and on the CPU without one.
@@ -383,10 +383,6 @@ fn run_command(
     Ok(out)
 }
 
-fn emit(events: &Events, event: Event) {
-    let _ = events.send_blocking(event);
-}
-
 /// The transcript's lines as the model reads them: `[12:34] Name: text`.
 fn lines_of(markdown: &str) -> Vec<String> {
     markdown
@@ -644,7 +640,7 @@ fn random_key() -> Result<String, String> {
     std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
         .map_err(|e| format!("no random key for the summary: {e}"))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(hex(&bytes))
 }
 
 /// `minutes summarize <meeting folder> [--by local|claude|codex]`: writes its

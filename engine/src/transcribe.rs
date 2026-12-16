@@ -81,7 +81,7 @@ pub struct Transcript {
     pub duration_secs: i64,
 }
 
-fn emit(events: &Events, event: Event) {
+pub(crate) fn emit(events: &Events, event: Event) {
     let _ = events.send_blocking(event);
 }
 
@@ -581,7 +581,7 @@ pub fn download(
     std::fs::rename(&part, target).map_err(|e| e.to_string())
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
