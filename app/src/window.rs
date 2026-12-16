@@ -1060,10 +1060,8 @@ impl MinutesWindow {
             .build();
         let weak = self.downgrade();
         dialog.connect_closed(move |_| {
-            if let Some(win) = weak.upgrade()
-                && let Some(player) = win.imp().player.borrow_mut().take()
-            {
-                player.pause();
+            if let Some(win) = weak.upgrade() {
+                win.stop_player();
             }
         });
         dialog.present(Some(self));
@@ -1147,9 +1145,7 @@ impl MinutesWindow {
             self.toast(&gettext("This meeting has no audio to play"));
             return;
         };
-        if let Some(old) = self.imp().player.borrow_mut().take() {
-            old.pause();
-        }
+        self.stop_player();
         let player = gtk::MediaFile::for_filename(&audio);
         let from = (at_ms - 1000).max(0) * 1000;
         // Seeking works once the file is ready.
@@ -1166,6 +1162,13 @@ impl MinutesWindow {
             }
         });
         *self.imp().player.borrow_mut() = Some(player);
+    }
+
+    /// Stops the word being played, if one is.
+    fn stop_player(&self) {
+        if let Some(player) = self.imp().player.borrow_mut().take() {
+            player.pause();
+        }
     }
 
     /// Keeps `word` as the spelling of what was written `spellings`: in this
@@ -1821,7 +1824,6 @@ impl MinutesWindow {
     }
 
     fn rename_meeting(&self, dir: &Path, title: &str) {
-        let imp = self.imp();
         // Its folder moves: a summary being written there would be lost.
         if self.summarizing(dir) {
             self.toast(&gettext(
@@ -1829,9 +1831,7 @@ impl MinutesWindow {
             ));
             return;
         }
-        if let Some(player) = imp.player.borrow_mut().take() {
-            player.pause();
-        }
+        self.stop_player();
         match session::rename(dir, title) {
             Ok(moved) => {
                 self.load_meetings();
@@ -1874,13 +1874,10 @@ impl MinutesWindow {
     }
 
     fn delete_meeting(&self, dir: &Path) {
-        let imp = self.imp();
         if self.summarizing(dir) {
             self.cancel_summary();
         }
-        if let Some(player) = imp.player.borrow_mut().take() {
-            player.pause();
-        }
+        self.stop_player();
         // The trash, not a deletion: a meeting deleted by mistake comes back.
         match gio::File::for_path(dir).trash(gio::Cancellable::NONE) {
             Ok(()) => {
