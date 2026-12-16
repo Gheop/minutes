@@ -232,10 +232,6 @@ fn show_about(app: &adw::Application) {
         .license_type(gtk::License::MitX11)
         .build();
     about.add_credit_section(
-        Some(&gettext("Based on")),
-        &["omarchy-meeting-recorder by Jankees van Woezik https://github.com/jankeesvw/omarchy-meeting-recorder"],
-    );
-    about.add_credit_section(
         Some(&gettext("Speech and speakers")),
         &[
             "whisper.cpp https://github.com/ggml-org/whisper.cpp",

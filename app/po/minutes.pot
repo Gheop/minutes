@@ -577,10 +577,6 @@ msgstr ""
 msgid "Portuguese"
 msgstr ""
 
-#: app/src/main.rs:235
-msgid "Based on"
-msgstr ""
-
 #: app/src/main.rs:239
 msgid "Speech and speakers"
 msgstr ""

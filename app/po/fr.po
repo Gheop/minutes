@@ -606,10 +606,6 @@ msgstr "Italien"
 msgid "Portuguese"
 msgstr "Portugais"
 
-#: app/src/main.rs:235
-msgid "Based on"
-msgstr "Basé sur"
-
 #: app/src/main.rs:239
 msgid "Speech and speakers"
 msgstr "Parole et locuteurs"
