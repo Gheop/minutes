@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use whisper_rs::DtwModelPreset;
 
-use crate::transcribe::{Abort, Events, download, models_dir};
+use crate::transcribe::{Abort, Events, data_dir, download, models_dir};
 
 pub const DEFAULT: &str = "large-v3-turbo";
 
@@ -159,13 +159,6 @@ fn known(name: &str) -> Option<&'static Model> {
 
 fn file_name(model: &Model) -> String {
     format!("ggml-{}.bin", model.name)
-}
-
-fn data_dir() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| glib::home_dir().join(".local/share"))
 }
 
 /// A complete model file: at least most of its expected size.

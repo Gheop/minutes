@@ -499,7 +499,7 @@ fn locate(map: &[(usize, Region)], glued_ms: i64) -> (i64, usize) {
 // ---------------------------------------------------------------------------
 // Model
 
-fn data_dir() -> PathBuf {
+pub(crate) fn data_dir() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
