@@ -7,8 +7,9 @@ use std::process::Command;
 
 use crate::audio::{CHANNELS, RATE};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Format {
+    #[default]
     Mono,
     Stereo,
     Separate,

@@ -15,7 +15,7 @@ pub const EXTENSION: &str = "meeting-recorder";
 pub const DEFAULT_YOU: &str = "You";
 pub const DEFAULT_REMOTE: &str = "Remote";
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Manifest {
     pub title: String,
     pub started_at: i64,
@@ -245,14 +245,10 @@ fn from_folder(dir: &Path) -> Option<Manifest> {
     Some(Manifest {
         title: title.to_owned(),
         started_at: started.to_unix(),
-        duration_secs: 0,
         format,
         language: "auto".to_owned(),
         speakers: vec![DEFAULT_YOU.to_owned(), DEFAULT_REMOTE.to_owned()],
-        labels: Vec::new(),
-        imported: None,
-        speaker_count: None,
-        model: None,
+        ..Manifest::default()
     })
 }
 

@@ -231,10 +231,7 @@ pub fn write_up(
         format: note.format,
         language: note.language.clone(),
         speakers: speakers.to_vec(),
-        labels: Vec::new(),
-        imported: None,
-        speaker_count: None,
-        model: None,
+        ..Manifest::default()
     };
     // Written before the transcript, so the folder opens as a meeting even
     // if the transcript never comes.
@@ -556,10 +553,7 @@ mod tests {
             format: Format::Mono,
             language: "fr".into(),
             speakers: speakers.iter().map(|s| s.to_string()).collect(),
-            labels: Vec::new(),
-            imported: None,
-            speaker_count: None,
-            model: None,
+            ..Manifest::default()
         }
     }
 
