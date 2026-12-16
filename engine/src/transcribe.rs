@@ -2154,22 +2154,9 @@ pub fn to_markdown(title: &str, date: &str, transcript: &Transcript) -> String {
 
 /// `minutes transcribe <mic> <computer> [--language xx]`
 pub fn cli(args: &[String]) -> glib::ExitCode {
-    let mut files = Vec::new();
-    let mut language = "auto".to_owned();
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "--language" | "-l" => match iter.next() {
-                Some(code) => language = code.clone(),
-                None => return usage(),
-            },
-            "--model" | "-m" => match iter.next() {
-                Some(name) => crate::models::set_override(name),
-                None => return usage(),
-            },
-            _ => files.push(PathBuf::from(arg)),
-        }
-    }
+    let Some((files, language, _)) = cli_options(args, false) else {
+        return usage();
+    };
     let [mic_path, computer_path] = files.as_slice() else {
         return usage();
     };
@@ -2182,27 +2169,9 @@ pub fn cli(args: &[String]) -> glib::ExitCode {
 
 /// `minutes transcribe-file <audio> [--speakers N] [--language xx]`
 pub fn cli_file(args: &[String]) -> glib::ExitCode {
-    let mut files = Vec::new();
-    let mut language = "auto".to_owned();
-    let mut speakers = None;
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "--language" | "-l" => match iter.next() {
-                Some(code) => language = code.clone(),
-                None => return usage(),
-            },
-            "--model" | "-m" => match iter.next() {
-                Some(name) => crate::models::set_override(name),
-                None => return usage(),
-            },
-            "--speakers" | "-s" => match iter.next().and_then(|n| n.parse::<usize>().ok()) {
-                Some(n) if n > 0 => speakers = Some(n),
-                _ => return usage(),
-            },
-            _ => files.push(PathBuf::from(arg)),
-        }
-    }
+    let Some((files, language, speakers)) = cli_options(args, true) else {
+        return usage();
+    };
     let [path] = files.as_slice() else {
         return usage();
     };
@@ -2210,6 +2179,29 @@ pub fn cli_file(args: &[String]) -> glib::ExitCode {
         let track = load_track(path)?;
         transcribe_single(&track, &language, speakers, events, abort).map(|t| markdown_now(&t))
     })
+}
+
+/// The files, the language and, with `speakers` allowed, the number of
+/// people given to `transcribe` or `transcribe-file`; None for a bad option.
+fn cli_options(
+    args: &[String],
+    speakers_allowed: bool,
+) -> Option<(Vec<PathBuf>, String, Option<usize>)> {
+    let mut files = Vec::new();
+    let mut language = "auto".to_owned();
+    let mut speakers = None;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--language" | "-l" => language = iter.next()?.clone(),
+            "--model" | "-m" => crate::models::set_override(iter.next()?),
+            "--speakers" | "-s" if speakers_allowed => {
+                speakers = Some(iter.next()?.parse::<usize>().ok().filter(|n| *n > 0)?);
+            }
+            _ => files.push(PathBuf::from(arg)),
+        }
+    }
+    Some((files, language, speakers))
 }
 
 /// A transcript made from the command line, dated now.
