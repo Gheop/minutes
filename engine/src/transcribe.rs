@@ -1114,16 +1114,7 @@ pub fn transcribe_with(
     abort: &Abort,
 ) -> Result<Transcript, String> {
     let duration_secs = (mic.len().max(computer.len()) / WHISPER_RATE) as i64;
-    let empty = |language: &str| Transcript {
-        heard: Vec::new(),
-        segments: Vec::new(),
-        language: if language == "auto" {
-            "unknown".into()
-        } else {
-            language.to_owned()
-        },
-        duration_secs,
-    };
+    let empty = |language: &str| Transcript::empty(language, duration_secs);
     if is_silent(mic) && is_silent(computer) {
         emit(events, Event::Progress(1.0));
         return Ok(empty(language));
@@ -1261,13 +1252,31 @@ pub fn transcribe_with(
     Ok(Transcript {
         segments: crate::glossary::apply(interleave(drop_hallucinations(segments))),
         heard,
-        language: if language == "auto" {
-            detected.unwrap_or_else(|| "unknown".into())
-        } else {
-            language
-        },
+        language: language_found(&language, detected),
         duration_secs,
     })
+}
+
+impl Transcript {
+    /// No lines, for a recording where nothing was said.
+    fn empty(language: &str, duration_secs: i64) -> Transcript {
+        Transcript {
+            heard: Vec::new(),
+            segments: Vec::new(),
+            language: language_found(language, None),
+            duration_secs,
+        }
+    }
+}
+
+/// The language of a transcript asked in `language`: what whisper detected
+/// when that was "auto", "unknown" when it detected nothing.
+fn language_found(language: &str, detected: Option<String>) -> String {
+    if language == "auto" {
+        detected.unwrap_or_else(|| "unknown".into())
+    } else {
+        language.to_owned()
+    }
 }
 
 /// Lines whisper writes when there is nothing to hear, from the subtitles it
@@ -1442,16 +1451,7 @@ pub fn transcribe_single(
     abort: &Abort,
 ) -> Result<Transcript, String> {
     let duration_secs = (track.len() / WHISPER_RATE) as i64;
-    let empty = || Transcript {
-        heard: Vec::new(),
-        segments: Vec::new(),
-        language: if language == "auto" {
-            "unknown".into()
-        } else {
-            language.to_owned()
-        },
-        duration_secs,
-    };
+    let empty = || Transcript::empty(language, duration_secs);
     if is_silent(track) {
         emit(events, Event::Progress(1.0));
         return Ok(empty());
@@ -1515,11 +1515,7 @@ fn whisper_pass(
     Ok(Transcript {
         segments: crate::glossary::apply(drop_hallucinations(segments)),
         heard,
-        language: if language == "auto" {
-            detected.unwrap_or_else(|| "unknown".into())
-        } else {
-            language.to_owned()
-        },
+        language: language_found(language, detected),
         duration_secs,
     })
 }
