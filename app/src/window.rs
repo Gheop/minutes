@@ -484,12 +484,12 @@ impl MinutesWindow {
     /// The meters and the clock, twenty times a second.
     fn tick(&self) {
         let imp = self.imp();
-        let Some((mic, system)) = imp.sources.borrow().clone() else {
+        let Some((mic_source, system_source)) = imp.sources.borrow().clone() else {
             return;
         };
         let (mic, system) = (
-            audio::to_meter(mic.recent_peak(3)),
-            audio::to_meter(system.recent_peak(3)),
+            audio::to_meter(mic_source.recent_peak(3)),
+            audio::to_meter(system_source.recent_peak(3)),
         );
         for (bar, value) in [
             (&imp.ready_mic_level, mic),
@@ -505,12 +505,8 @@ impl MinutesWindow {
         }
         // A headset asleep or taken off sends nothing at all; say so while
         // recording, since the track then only gets silence.
-        let silent = imp.recording.borrow().is_some()
-            && imp
-                .sources
-                .borrow()
-                .as_ref()
-                .is_some_and(|(mic, _)| mic.silent_for() > Duration::from_secs(5));
+        let silent =
+            imp.recording.borrow().is_some() && mic_source.silent_for() > Duration::from_secs(5);
         if silent != imp.mic_silent.get() {
             imp.mic_silent.set(silent);
             self.describe_recording();
