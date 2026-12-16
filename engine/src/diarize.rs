@@ -116,13 +116,7 @@ fn reassign(raw: Vec<(i64, i64, i32)>, keeps: impl Fn(&i32) -> bool) -> Vec<(i64
             let middle = (start + end) / 2;
             let nearest = anchors
                 .iter()
-                .min_by_key(|(s, e, _)| {
-                    if middle < *s {
-                        s - middle
-                    } else {
-                        (middle - e).max(0)
-                    }
-                })
+                .min_by_key(|(s, e, _)| distance(middle, *s, *e))
                 .map_or(id, |(_, _, other)| *other);
             (start, end, nearest)
         })
@@ -177,14 +171,17 @@ pub fn speaker_at(turns: &[Turn], start_ms: i64, end_ms: i64) -> usize {
     let middle = (start_ms + end_ms) / 2;
     turns
         .iter()
-        .min_by_key(|t| {
-            if middle < t.start_ms {
-                t.start_ms - middle
-            } else {
-                (middle - t.end_ms).max(0)
-            }
-        })
+        .min_by_key(|t| distance(middle, t.start_ms, t.end_ms))
         .map_or(0, |t| t.speaker)
+}
+
+/// How far `at_ms` is from `start_ms..end_ms`: 0 within it.
+fn distance(at_ms: i64, start_ms: i64, end_ms: i64) -> i64 {
+    if at_ms < start_ms {
+        start_ms - at_ms
+    } else {
+        (at_ms - end_ms).max(0)
+    }
 }
 
 /// Where `speaker`'s turn starts near `around_ms`, within a second and a half.
