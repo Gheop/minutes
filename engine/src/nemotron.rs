@@ -117,12 +117,24 @@ fn ort_error(e: impl std::fmt::Display) -> String {
     format!("speaker model: {e}")
 }
 
+/// ONNX Runtime's environment, made once and kept for the life of the app,
+/// as ONNX Runtime did on its own before it asked for one.
+fn environment() -> Result<ort::environment::Environment, String> {
+    static ENVIRONMENT: std::sync::Mutex<Option<ort::environment::Environment>> =
+        std::sync::Mutex::new(None);
+    let mut environment = ENVIRONMENT.lock().unwrap();
+    if environment.is_none() {
+        *environment = Some(ort::init().build().map_err(ort_error)?);
+    }
+    Ok(environment.clone().expect("made above"))
+}
+
 impl Model {
     pub fn load(path: &Path) -> Result<Self, String> {
         let threads = std::thread::available_parallelism()
             .map_or(4, |n| n.get())
             .min(8);
-        let builder = Session::builder()
+        let builder = Session::builder(&environment()?)
             .map_err(ort_error)?
             .with_intra_threads(threads)
             .map_err(ort_error)?;

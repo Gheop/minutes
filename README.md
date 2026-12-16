@@ -308,6 +308,7 @@ MIT. See [LICENSE](LICENSE).
 
 ### Unreleased
 
+- The Vulkan build works again from a new clone with Cargo 1.100, whose new folder layout made ONNX Runtime's build stop and leave out the WebGPU library: ort 2.0.0-rc.15, the speakers found unchanged
 - `install.sh` works on a new account, where `~/.local/share/applications` does not exist yet
 - With Teams, the meeting folder keeps who Teams showed speaking (`teams-speaking.json`), to check the transcript's voices against
 - rustls 0.23.46, for its security fixes in the downloads
