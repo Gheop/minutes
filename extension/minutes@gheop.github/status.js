@@ -38,10 +38,6 @@ export function describe(status, now) {
     }
 }
 
-/**
- * The preview lines to show in the menu, newest last: the last `max` of the
- * (time, speaker, text) lines Minutes publishes, with a heading for each.
- */
 /** Seconds from a `clock()` time: "05:13" or "1:05:13". */
 function seconds(time) {
     return String(time).split(':').reduce((total, part) => total * 60 + Number(part), 0);
