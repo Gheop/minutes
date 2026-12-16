@@ -191,6 +191,7 @@ MIT, like the project it comes from. See [LICENSE](LICENSE).
 
 ### Unreleased
 
+- rustls 0.23.46, for its security fixes in the downloads
 - A summary by Claude ran Claude Desktop instead of Claude Code when the app, started with the session, did not see `~/.local/bin`, and kept Claude Desktop's log as the summary: Minutes now looks for Claude Code where it installs itself, and takes no other `claude`
 
 ### v0.16.3 — Virtual machines are not calls (2026-10-16)
