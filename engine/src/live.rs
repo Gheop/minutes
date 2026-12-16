@@ -276,17 +276,15 @@ fn run(
             from,
             &levels,
         );
-        for (side, (track, regions, label)) in [
+        let sides = [
             (&mic_track, &mic_regions, crate::meeting::DEFAULT_YOU),
             (
                 &computer_track,
                 &computer_regions,
                 crate::meeting::DEFAULT_REMOTE,
             ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ];
+        for (side, &(track, regions, label)) in sides.iter().enumerate() {
             let ready = ready_batch(regions, done[side], heard, track, from);
             if ready.is_empty() {
                 // Nothing said on this side since: no need to look back there.
@@ -357,17 +355,7 @@ fn run(
         }
         // Once a second, the stretch still going on each side, as a draft.
         if tick.is_multiple_of(2) {
-            for (side, (track, regions, label)) in [
-                (&mic_track, &mic_regions, crate::meeting::DEFAULT_YOU),
-                (
-                    &computer_track,
-                    &computer_regions,
-                    crate::meeting::DEFAULT_REMOTE,
-                ),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            for (side, &(track, regions, label)) in sides.iter().enumerate() {
                 let (start, text) = match open_stretch(regions, done[side], heard) {
                     Some(open) if heard >= open.start + WHISPER_RATE => {
                         let piece = Region {
