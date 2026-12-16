@@ -47,7 +47,9 @@ install -Dm755 target/release/minutes "$bin/minutes"
 if [ -e target/release/libwebgpu_dawn.so ]; then
     install -Dm644 target/release/libwebgpu_dawn.so "$lib/libwebgpu_dawn.so"
 fi
-# The launcher runs the installed binary, whatever the session's PATH.
+# The launcher runs the installed binary, whatever the session's PATH. A new
+# account may not have the folder yet.
+mkdir -p "$share/applications"
 sed "s|^Exec=minutes|Exec=$bin/minutes|" app/data/$app_id.desktop > "$share/applications/$app_id.desktop"
 install -Dm644 app/data/$app_id.metainfo.xml "$share/metainfo/$app_id.metainfo.xml"
 install -Dm644 app/data/icons/hicolor/scalable/apps/$app_id.svg "$share/icons/hicolor/scalable/apps/$app_id.svg"

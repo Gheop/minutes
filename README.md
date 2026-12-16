@@ -308,6 +308,7 @@ MIT. See [LICENSE](LICENSE).
 
 ### Unreleased
 
+- `install.sh` works on a new account, where `~/.local/share/applications` does not exist yet
 - With Teams, the meeting folder keeps who Teams showed speaking (`teams-speaking.json`), to check the transcript's voices against
 - rustls 0.23.46, for its security fixes in the downloads
 - A summary by Claude ran Claude Desktop instead of Claude Code when the app, started with the session, did not see `~/.local/bin`, and kept Claude Desktop's log as the summary: Minutes now looks for Claude Code where it installs itself, and takes no other `claude`
