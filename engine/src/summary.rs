@@ -71,7 +71,7 @@ impl Writer {
     pub fn available(self) -> bool {
         match self {
             Writer::Local => true,
-            Writer::Claude => glib::find_program_in_path("claude").is_some(),
+            Writer::Claude => claude_code().is_some(),
             Writer::Codex => glib::find_program_in_path("codex").is_some(),
         }
     }
@@ -267,12 +267,17 @@ fn ask_command(
         ),
         Writer::Local => unreachable!("the model on this computer has its own server"),
     };
-    let result = run_command(program, &args, &input, &work, abort).and_then(|out| match writer {
-        Writer::Codex => {
-            std::fs::read_to_string(&answer).map_err(|e| format!("codex gave no summary: {e}"))
-        }
-        _ => Ok(out),
-    });
+    let path = match writer {
+        Writer::Claude => claude_code().ok_or("Claude Code is not installed")?,
+        _ => PathBuf::from(program),
+    };
+    let result =
+        run_command(program, &path, &args, &input, &work, abort).and_then(|out| match writer {
+            Writer::Codex => {
+                std::fs::read_to_string(&answer).map_err(|e| format!("codex gave no summary: {e}"))
+            }
+            _ => Ok(out),
+        });
     let _ = std::fs::remove_dir_all(&work);
     let text = result?;
     if text.trim().is_empty() {
@@ -281,16 +286,48 @@ fn ask_command(
     Ok(text)
 }
 
-/// Runs `program` in `dir` with `input` on its standard input; its output.
+/// Claude Code's command. The app started with the session may not have
+/// `~/.local/bin` in its PATH, where Claude Code installs itself, and another
+/// program can be called `claude` there: Claude Desktop's launcher once wrote
+/// its own log as a meeting's summary. So its own places come first, and a
+/// `claude` is only taken where its real file is Claude Code's.
+fn claude_code() -> Option<PathBuf> {
+    let home = glib::home_dir();
+    let own = [
+        home.join(".local/bin/claude"),
+        home.join(".claude/local/claude"),
+    ];
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    own.into_iter()
+        .chain(std::env::split_paths(&path).map(|dir| dir.join("claude")))
+        .find(|candidate| candidate.is_file() && is_claude_code(candidate))
+}
+
+/// Whether `command` resolves to Claude Code: its own installer keeps its
+/// versions in `.../claude/versions/`, npm in `@anthropic-ai/claude-code`, its
+/// older installer in `~/.claude/local/`.
+fn is_claude_code(command: &Path) -> bool {
+    let Ok(real) = std::fs::canonicalize(command) else {
+        return false;
+    };
+    let real = real.to_string_lossy();
+    ["/claude/versions/", "claude-code", "/.claude/local/"]
+        .iter()
+        .any(|mark| real.contains(mark))
+}
+
+/// Runs `path` (`program`, in messages) in `dir` with `input` on its standard
+/// input; its output.
 fn run_command(
     program: &str,
+    path: &Path,
     args: &[String],
     input: &str,
     dir: &Path,
     abort: &Abort,
 ) -> Result<String, String> {
     use std::io::Write;
-    let mut child = Command::new(program)
+    let mut child = Command::new(path)
         .args(args)
         .current_dir(dir)
         .stdin(Stdio::piped())
@@ -631,6 +668,32 @@ pub fn cli(args: &[String]) -> glib::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_claude_code_is_taken_for_claude() {
+        let dir = std::env::temp_dir().join(format!("minutes-claude-{}", std::process::id()));
+        let file = |path: &Path| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "#!/bin/sh\n").unwrap();
+        };
+        let link = |target: &Path, name: &str| {
+            let at = dir.join(name).join("claude");
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(target, &at).unwrap();
+            at
+        };
+        let native = dir.join("share/claude/versions/2.1.348");
+        let npm = dir.join("lib/node_modules/@anthropic-ai/claude-code/cli.js");
+        let desktop = dir.join("Applications/Claude.app/Contents/MacOS/Claude");
+        for path in [&native, &npm, &desktop] {
+            file(path);
+        }
+        assert!(is_claude_code(&link(&native, "local-bin")));
+        assert!(is_claude_code(&link(&npm, "usr-bin")));
+        assert!(!is_claude_code(&link(&desktop, "usr-local-bin")));
+        assert!(!is_claude_code(&dir.join("nowhere/claude")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_transcript_is_read_as_lines_with_their_time_and_speaker() {
