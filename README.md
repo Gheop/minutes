@@ -60,7 +60,7 @@ To build Minutes, you also need Rust and CMake.
 
 ```bash
 ./install.sh                                   # CPU only
-./install.sh --features vulkan                 # whisper on the GPU (recommended)
+./install.sh --features vulkan                 # on the GPU, with Cohere Transcribe 2 (recommended)
 CUDAARCHS=86 ./install.sh --features cuda      # whisper on an NVIDIA GPU through CUDA
 ./install.sh --autostart                       # also start in the background at login
 ./install.sh --uninstall                       # remove Minutes; meetings and settings stay
@@ -72,7 +72,7 @@ With `--autostart`, Minutes starts at login without a window. It does not use th
 
 ### Choose a build
 
-Use the Vulkan build, also on an NVIDIA card. On an RTX 2050, it transcribes as fast as CUDA: 42.3 s against 44.4 s for 5 minutes of call, with the same quality. Minutes waiting in the background takes 58 MB instead of 237 MB, because the CUDA libraries fill over 100 MB once loaded.
+Use the Vulkan build, also on an NVIDIA card. It transcribes with Cohere Transcribe 2, 3 to 4 times faster than whisper (see [Cohere Transcribe 2](#cohere-transcribe-2)). On an RTX 2050, it transcribes as fast as CUDA: 42.3 s against 44.4 s for 5 minutes of call, with the same quality. Minutes waiting in the background takes 58 MB instead of 237 MB, because the CUDA libraries fill over 100 MB once loaded.
 
 The Vulkan build also finds the speakers on the GPU, through ONNX Runtime's WebGPU: 2.6 s instead of 15.6 s on the CPU for 5 minutes of call. Its library, `libwebgpu_dawn.so`, goes in `~/.local/lib/minutes`.
 
@@ -121,7 +121,7 @@ live_model = "small"
 
 ### Get the transcript soon after Stop
 
-With the preview on the transcript's own model, Minutes writes most of the final transcript during the call. Every 20 s of speech, whisper transcribes it with the final settings. After Stop, only the last stretches are left, and then the voices are told apart over the whole call.
+With the preview on the transcript's own model, or on Cohere (see [Cohere Transcribe 2](#cohere-transcribe-2)), Minutes writes most of the final transcript during the call. Every 20 s of speech, whisper transcribes it with the final settings. After Stop, only the last stretches are left, and then the voices are told apart over the whole call.
 
 On two recorded meetings of 57 and 63 minutes, the transcript was ready 31 and 34 s after Stop, instead of 312 and 302 s. The words differ a little from a transcript made at the end: 5 % on one meeting, 24 % on the other. Most differences are "euh", "bah" and "ouais", and commas. If this work fails or falls behind, the transcript after Stop does the rest from the recording.
 
@@ -218,6 +218,28 @@ minutes write-up RECORDING_FOLDER [--into FOLDER]         # do what the app does
 
 Only the first command opens a window. The others print their result in the terminal.
 
+## Cohere Transcribe 2
+
+The Vulkan install also builds the library of [CrispASR](https://github.com/CrispStrobe/CrispASR) into `~/.local/lib/minutes/crispasr` (`scripts/build-crispasr.sh`, a few minutes the first time), and Minutes then transcribes with Cohere Transcribe 2 Nano instead of whisper. Its model, 504 MB, is downloaded with the first transcript and checked by SHA-256. CrispASR has its own copy of ggml, newer than whisper's, so the app opens it at run time rather than linking it.
+
+On three French meetings of 74, 77 and 100 minutes, on an RTX 2050, with the same speaker separation and the language detected:
+
+| | whisper large-v3-turbo | Cohere Transcribe 2 Nano |
+|---|---|---|
+| Transcript made after the call | 358, 501, 660 s | 113, 125, 162 s |
+| Work terms of the `prompt` written right | 128, 53, 5 | 130, 54, 8 |
+
+Both gave the same speaker to 98.4 to 99.2 % of the words they both wrote.
+
+- The words of `prompt` and the names of the people in the call are favoured while it decodes, as whisper is prompted with them. On the 74-minute meeting that took the work terms written right from 113 to 126, with 2 written where whisper heard something else. This comes from a change made to CrispASR for Minutes ([CrispASR#642](https://github.com/CrispStrobe/CrispASR/pull/642)), now in CrispASR itself, which the install builds at a fixed commit.
+- It knows 14 languages, the 7 of Minutes among them. As it does not say which one it heard, "Detect Automatically" tells the language from the transcript's own words.
+- The words to check after a meeting come from its token probabilities, as with whisper. It is surer of itself (8 % of its words below 0.9, against 40 % for whisper), so there are fewer: on 20 minutes of a meeting, 6 instead of 10, half of them the same.
+- The preview uses it too, without whisper. Replaying four minutes of a meeting, the finished lines came as soon as with whisper (3.2 to 3.4 s behind the speech at the median), and the grey draft 0.2 to 0.3 s behind instead of 1.6 to 1.7 s (90th percentile).
+- It writes the transcript during the call, as whisper does, but 60 s of speech at a time: it carries no context from one batch to the next, and with whisper's 20 s it wrote 124 of the 130 work terms it writes after the call, against 127 with 60 s. Replaying the 74-minute meeting, the transcript was ready 56 s after Stop instead of 121 s, about 50 s of which go to telling the voices apart over the whole call; Cohere worked 82 s in all during it. Replaying 10 minutes at their own pace, the transcript was ready 10 s after Stop, and the preview's lines still came 2.7 s behind the speech at the median.
+- It loops now and then on a sentence: a sentence of 3 words or more said again right after itself is dropped. On digital silence (a microphone muted at the system level) it used to invent a sentence over and over; CrispASR now handles it as Cohere's own code does ([CrispASR#643](https://github.com/CrispStrobe/CrispASR/issues/643)), and those stretches are still never given to it.
+
+Whisper is still there: for the languages Cohere does not know, when CrispASR is not installed (the CPU and CUDA installs), and when you turn it off in Preferences or with `engine = "whisper"` in the config. `MINUTES_ENGINE=whisper` does so for one run; the bench keeps to whisper unless `MINUTES_ENGINE=cohere`.
+
 ## How it keeps your meetings
 
 ### Your data
@@ -251,6 +273,7 @@ fix = "Okafur => Okafor"
 | Key | Default | What it does |
 |-----|---------|--------------|
 | `model` | `large-v3-turbo` | The whisper model for the transcript. |
+| `engine` | `cohere` where CrispASR is installed | `whisper` keeps whisper where Cohere Transcribe 2 is installed. |
 | `live_model` | `model` on a GPU build, none on the CPU | The whisper model for the preview during the call. |
 | `prompt` | none | Names and words that whisper should expect, for the whole recording. |
 | `fix` | none | `WRONG => RIGHT`: a replacement in the finished transcript. One line for each word. |
@@ -308,6 +331,11 @@ MIT. See [LICENSE](LICENSE).
 
 ### Unreleased
 
+- The Vulkan install builds CrispASR and transcribes with Cohere Transcribe 2 Nano: the transcript of a 74-minute meeting in 113 s instead of 358 s, with as many work terms right; whisper stays for the other installs and languages, and Preferences or `engine = "whisper"` keeps it
+- The words of `prompt` and the names in the call are favoured as Cohere decodes
+- The preview uses Cohere too: drafts 0.2 to 0.3 s behind the speech instead of 1.6 to 1.7 s
+- Cohere also writes the transcript during the call: a 74-minute meeting is ready 56 s after Stop instead of 121 s
+- A meeting records the model that made its transcript, Cohere's included
 - With Teams, the meeting folder keeps who Teams showed speaking (`teams-speaking.json`), to check the transcript's voices against
 - rustls 0.23.46, for its security fixes in the downloads
 - A summary by Claude ran Claude Desktop instead of Claude Code when the app, started with the session, did not see `~/.local/bin`, and kept Claude Desktop's log as the summary: Minutes now looks for Claude Code where it installs itself, and takes no other `claude`

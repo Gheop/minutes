@@ -81,7 +81,7 @@ pub struct Transcript {
     pub duration_secs: i64,
 }
 
-fn emit(events: &Events, event: Event) {
+pub(crate) fn emit(events: &Events, event: Event) {
     let _ = events.send_blocking(event);
 }
 
@@ -770,7 +770,7 @@ pub(crate) fn preview_pass(
         .collect();
     let shift = sample_to_ms(from);
     side_pass(
-        context,
+        Engine::Whisper(context),
         track,
         &regions,
         &speakers,
@@ -834,9 +834,17 @@ impl AheadSide {
 impl Ahead {
     /// A stretch is ended when this much has been heard after it.
     const SETTLED: usize = 2 * WHISPER_RATE;
-    /// Whisper gets this much speech at a time: less loses context, and each
-    /// pass costs a 30 s window anyway.
-    const BATCH: usize = 20 * WHISPER_RATE;
+    /// The engine gets this much speech at a time. Whisper: less loses
+    /// context, and each pass costs a 30 s window anyway. Cohere has no
+    /// context from earlier passes: on a 74-minute meeting, it wrote 124 of
+    /// the 130 work terms it writes after the call with 20 s, 127 with 60 s
+    /// as with 120 s.
+    fn batch(engine: Engine) -> usize {
+        match engine {
+            Engine::Whisper(_) => 20 * WHISPER_RATE,
+            Engine::Cohere(_) => 60 * WHISPER_RATE,
+        }
+    }
     /// Or what there is once this much is waiting, so a side that says little
     /// does not keep the whole call in memory.
     const LONGEST_WAIT: usize = 120 * WHISPER_RATE;
@@ -853,7 +861,7 @@ impl Ahead {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn step(
         &mut self,
-        context: &WhisperContext,
+        engine: Engine,
         mic: &[f32],
         computer: &[f32],
         base: usize,
@@ -865,7 +873,7 @@ impl Ahead {
         let mut any = false;
         for side in 0..2 {
             any |= self.step_side(
-                side, context, mic, computer, base, heard, levels, language, abort,
+                side, engine, mic, computer, base, heard, levels, language, abort,
             )?;
         }
         Ok(any)
@@ -875,7 +883,7 @@ impl Ahead {
     fn step_side(
         &mut self,
         side: usize,
-        context: &WhisperContext,
+        engine: Engine,
         mic: &[f32],
         computer: &[f32],
         base: usize,
@@ -923,15 +931,15 @@ impl Ahead {
         let speech: usize = settled.iter().map(|r| r.end - r.start).sum();
         let Some(last) = settled
             .last()
-            .filter(|_| speech >= Self::BATCH || heard - from >= Self::LONGEST_WAIT)
+            .filter(|_| speech >= Self::batch(engine) || heard - from >= Self::LONGEST_WAIT)
         else {
             return Ok(false);
         };
         let language = self.detected.as_deref().unwrap_or(language);
         let label = [crate::meeting::DEFAULT_YOU, crate::meeting::DEFAULT_REMOTE][side];
         let glued = Glued::new(&track, &settled);
-        let (words, detected) = run_whisper(
-            context,
+        let (words, detected) = run_engine(
+            engine,
             &glued,
             &Speakers::Side(label, Vec::new()),
             language,
@@ -1151,6 +1159,11 @@ pub fn transcribe_with(
         emit(events, Event::Progress(1.0));
         return Ok(empty(language));
     }
+    // Cohere Transcribe 2 when installed (see cohere.rs), whisper otherwise.
+    let cohere = crate::cohere::Cohere::for_transcript(language, events, abort);
+    if abort.load(Ordering::Relaxed) {
+        return Err(CANCELLED.into());
+    }
 
     // Each side goes through whisper on its own: whisper follows one voice at
     // a time, so two people talking at once, or a song under someone, would
@@ -1175,8 +1188,9 @@ pub fn transcribe_with(
         // on the GPU (WebGPU, Vulkan build), the upload of whisper's model
         // hung once in the app while Nemotron ran; they take 2 to 3 s there,
         // so waiting for them costs little.
-        let loading = (crate::models::find().is_some() && !cfg!(feature = "vulkan"))
-            .then(|| scope.spawn(move || load_whisper(&quiet, abort)));
+        let loading =
+            (cohere.is_none() && crate::models::find().is_some() && !cfg!(feature = "vulkan"))
+                .then(|| scope.spawn(move || load_whisper(&quiet, abort)));
         // `alone_at_mic = true`: your side is one person, you, however your
         // voice changes as you move or the room's sound mixes in.
         let local = if crate::models::config_value("alone_at_mic").as_deref() == Some("true") {
@@ -1185,14 +1199,18 @@ pub fn transcribe_with(
             voices(&mic, &mic_regions, events, abort)
         };
         let remote = voices(&computer, &computer_regions, events, abort);
-        let context = match loading {
-            Some(loading) => {
+        let context = match (loading, &cohere) {
+            (Some(loading), _) => {
                 if !loading.is_finished() {
                     emit(events, Event::Stage("Loading model".into()));
                 }
-                loading.join().expect("loading the whisper model panicked")
+                loading
+                    .join()
+                    .expect("loading the whisper model panicked")
+                    .map(Some)
             }
-            None => load_whisper(events, abort),
+            (None, Some(_)) => Ok(None),
+            (None, None) => load_whisper(events, abort).map(Some),
         };
         (local, remote, context)
     });
@@ -1238,9 +1256,14 @@ pub fn transcribe_with(
     let mut done = 0.0;
     for (track, regions, speakers, ahead, _) in &sides {
         let share = length(regions) as f64 / total;
+        let engine = match (&cohere, &context) {
+            (Some(cohere), _) => Engine::Cohere(cohere),
+            (None, Some(context)) => Engine::Whisper(context),
+            (None, None) => unreachable!("whisper is loaded unless Cohere does the work"),
+        };
         let pass = match ahead {
             Some(ahead) => ahead_pass(
-                &context,
+                engine,
                 track,
                 regions,
                 speakers,
@@ -1252,7 +1275,7 @@ pub fn transcribe_with(
             ),
             None if regions.is_empty() => continue,
             None => side_pass(
-                &context,
+                engine,
                 track,
                 regions,
                 speakers,
@@ -1522,7 +1545,7 @@ fn whisper_pass(
         detected,
         heard,
     } = side_pass(
-        &context,
+        Engine::Whisper(&context),
         mixed,
         regions,
         speakers,
@@ -1571,11 +1594,11 @@ fn load_whisper(events: &Events, abort: &Abort) -> Result<WhisperContext, String
         .map_err(|e| format!("could not load the model {}: {e}", model.display()))
 }
 
-/// Whisper over the stretches of `track` with sound in them, then the lines.
+/// The engine over the stretches of `track` with sound in them, then the lines.
 /// Progress runs from `progress.0` to `progress.1`.
 #[allow(clippy::too_many_arguments)]
 fn side_pass(
-    context: &WhisperContext,
+    engine: Engine,
     track: &[f32],
     regions: &[Region],
     speakers: &Speakers,
@@ -1589,8 +1612,8 @@ fn side_pass(
 ) -> Result<SidePass, String> {
     let glued = Glued::new(track, regions);
     emit(events, Event::Stage("Transcribing".into()));
-    let (words, detected) = run_whisper(
-        context, &glued, speakers, language, earlier, fitted, progress, events, abort,
+    let (words, detected) = run_engine(
+        engine, &glued, speakers, language, earlier, fitted, progress, events, abort,
     )?;
     let heard = words
         .iter()
@@ -1607,11 +1630,195 @@ fn side_pass(
     })
 }
 
-/// `side_pass` for a side transcribed during the call: whisper over the
+/// What turns speech into words: whisper, or Cohere Transcribe 2 where it
+/// is installed (see cohere.rs).
+#[derive(Clone, Copy)]
+pub(crate) enum Engine<'a> {
+    Whisper(&'a WhisperContext),
+    Cohere(&'a crate::cohere::Cohere),
+}
+
+/// The words of `glued`, and the language heard when `language` is "auto".
+/// `earlier`, the text just before, and `fitted` (see `run_whisper`) only
+/// matter to whisper.
+#[allow(clippy::too_many_arguments)]
+fn run_engine(
+    engine: Engine,
+    glued: &Glued,
+    speakers: &Speakers,
+    language: &str,
+    earlier: &str,
+    fitted: bool,
+    progress: (f64, f64),
+    events: &Events,
+    abort: &Abort,
+) -> Result<(Vec<Word>, Option<String>), String> {
+    match engine {
+        Engine::Whisper(context) => run_whisper(
+            context, glued, speakers, language, earlier, fitted, progress, events, abort,
+        ),
+        Engine::Cohere(cohere) => {
+            let words = run_cohere(cohere, glued, language, progress, events, abort)?;
+            // Cohere does not say which language it heard: told from the words.
+            let text: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+            let detected = (language == "auto")
+                .then(|| guess_language(&text))
+                .flatten()
+                .map(str::to_owned);
+            Ok((words, detected))
+        }
+    }
+}
+
+/// Which of `LANGUAGES` `words` are in, from the short words every text in
+/// that language is full of; None when too few of them are there to tell.
+fn guess_language(words: &[&str]) -> Option<&'static str> {
+    const COMMON: [(&str, &[&str]); 7] = [
+        (
+            "en",
+            &[
+                "the", "and", "is", "of", "to", "that", "it", "you", "we", "this",
+            ],
+        ),
+        (
+            "nl",
+            &[
+                "de", "het", "een", "en", "is", "dat", "niet", "ik", "we", "van",
+            ],
+        ),
+        (
+            "de",
+            &[
+                "der", "die", "und", "ist", "das", "nicht", "ich", "wir", "zu", "es",
+            ],
+        ),
+        (
+            "fr",
+            &[
+                "le", "la", "les", "et", "est", "que", "pas", "je", "on", "une",
+            ],
+        ),
+        (
+            "es",
+            &[
+                "el", "la", "los", "y", "es", "que", "no", "en", "una", "por",
+            ],
+        ),
+        (
+            "it",
+            &[
+                "il", "la", "e", "che", "non", "di", "un", "una", "sono", "per",
+            ],
+        ),
+        (
+            "pt",
+            &["o", "a", "os", "e", "que", "não", "um", "uma", "em", "para"],
+        ),
+    ];
+    let words: Vec<String> = words
+        .iter()
+        .map(|w| {
+            w.trim_matches(|c: char| !c.is_alphanumeric())
+                .to_lowercase()
+        })
+        .collect();
+    let (best, count) = COMMON
+        .iter()
+        .map(|(code, common)| {
+            let n = words
+                .iter()
+                .filter(|w| common.contains(&w.as_str()))
+                .count();
+            (*code, n)
+        })
+        .max_by_key(|(_, n)| *n)?;
+    (count >= 20 && count * 10 >= words.len()).then_some(best)
+}
+
+/// `run_whisper` with Cohere: the words of `glued`, given a few minutes at a
+/// time (cut where two stretches join) so progress shows and Cancel works.
+/// A sentence is a segment.
+fn run_cohere(
+    cohere: &crate::cohere::Cohere,
+    glued: &Glued,
+    language: &str,
+    progress: (f64, f64),
+    events: &Events,
+    abort: &Abort,
+) -> Result<Vec<Word>, String> {
+    const PIECE: usize = 300 * WHISPER_RATE;
+    let len = glued.samples.len();
+    let mut cuts = vec![0];
+    for &(offset, _) in &glued.map {
+        if offset >= cuts[cuts.len() - 1] + PIECE {
+            cuts.push(offset);
+        }
+    }
+    cuts.push(len);
+    let mut words = Vec::new();
+    let mut segment = 0;
+    for pair in cuts.windows(2) {
+        if abort.load(Ordering::Relaxed) {
+            return Err(CANCELLED.into());
+        }
+        let (from, to) = (pair[0], pair[1]);
+        let base = sample_to_ms(from);
+        for word in cohere.words(&glued.samples[from..to], language)? {
+            let text = word.text.trim().to_owned();
+            if text.is_empty() {
+                continue;
+            }
+            let ends = text.ends_with(['.', '?', '!', '…']);
+            words.push(Word {
+                text,
+                start_ms: base + (f64::from(word.start) * 1000.0).round() as i64,
+                end_ms: base + (f64::from(word.end) * 1000.0).round() as i64,
+                no_speech: 0.0,
+                segment,
+                sure: word.sure,
+            });
+            if ends {
+                segment += 1;
+            }
+        }
+        segment += 1;
+        let (a, b) = progress;
+        emit(
+            events,
+            Event::Progress(a + (b - a) * to as f64 / len.max(1) as f64),
+        );
+    }
+    drop_repeats(&mut words);
+    Ok(words)
+}
+
+/// Cohere sometimes loops on a sentence: on 74 minutes of a meeting, one
+/// said once came out 10 times in a row. A sentence of 3 words or more that
+/// repeats the one before it is dropped.
+fn drop_repeats(words: &mut Vec<Word>) {
+    let key = |w: &Word| {
+        w.text
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    let mut kept: Vec<Word> = Vec::with_capacity(words.len());
+    let mut previous: Vec<String> = Vec::new();
+    for sentence in words.chunk_by(|a, b| a.segment == b.segment) {
+        let this: Vec<String> = sentence.iter().map(key).collect();
+        if this.len() >= 3 && this == previous {
+            continue;
+        }
+        kept.extend_from_slice(sentence);
+        previous = this;
+    }
+    *words = kept;
+}
+
+/// `side_pass` for a side transcribed during the call: the engine over the
 /// stretches `left` after it, then the lines of all its words.
 #[allow(clippy::too_many_arguments)]
 fn ahead_pass(
-    context: &WhisperContext,
+    engine: Engine,
     track: &[f32],
     left: &[Region],
     speakers: &Speakers,
@@ -1626,8 +1833,8 @@ fn ahead_pass(
     if !left.is_empty() {
         let glued = Glued::new(track, left);
         emit(events, Event::Stage("Transcribing".into()));
-        let (new, found) = run_whisper(
-            context,
+        let (new, found) = run_engine(
+            engine,
             &glued,
             speakers,
             language,
@@ -1682,6 +1889,7 @@ struct SidePass {
 
 /// A word with its times in the glued buffer, and how sure whisper was that
 /// its segment held speech at all.
+#[derive(Clone)]
 struct Word {
     text: String,
     start_ms: i64,
@@ -2329,6 +2537,57 @@ pub(crate) fn usage() -> glib::ExitCode {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_language_is_told_from_its_short_words() {
+        let french = "je pense que la réunion est utile et que les équipes ne sont pas prêtes on verra une autre fois ";
+        let english =
+            "I think that the meeting is useful and we know it is what you said to them this time ";
+        let words = |text: &str| {
+            text.repeat(3)
+                .split(' ')
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let (french, english) = (words(french), words(english));
+        fn refs(words: &[String]) -> Vec<&str> {
+            words.iter().map(String::as_str).collect()
+        }
+        assert_eq!(guess_language(&refs(&french)), Some("fr"));
+        assert_eq!(guess_language(&refs(&english)), Some("en"));
+        // Too little to tell.
+        assert_eq!(guess_language(&["le", "chat", "et", "la", "souris"]), None);
+    }
+
+    #[test]
+    fn a_sentence_looped_on_is_kept_once() {
+        let mut words = Vec::new();
+        for (segment, sentence) in [
+            "Oui.",
+            "Oui.",
+            "La salle est prête.",
+            "la salle est prête.",
+            "La salle est prête.",
+            "Bon.",
+        ]
+        .iter()
+        .enumerate()
+        {
+            for word in sentence.split(' ') {
+                words.push(Word {
+                    text: word.into(),
+                    start_ms: 0,
+                    end_ms: 0,
+                    no_speech: 0.0,
+                    segment,
+                    sure: 1.0,
+                });
+            }
+        }
+        drop_repeats(&mut words);
+        let text: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(text.join(" "), "Oui. Oui. La salle est prête. Bon.");
+    }
+
     /// A minute of a side: quiet noise, with a burst of sound every few
     /// seconds, some louder than others; `seed` changes where they fall.
     fn a_side(seed: u32) -> Vec<f32> {
@@ -2555,8 +2814,17 @@ mod tests {
         let computer = load_track(Path::new(&computer)).unwrap();
         let (events, abort) = (async_channel::unbounded().0, Abort::default());
 
-        let model = crate::models::find().unwrap();
-        let context = load_preview_whisper(&model, true).unwrap();
+        // Cohere with MINUTES_ENGINE=cohere, as the app with it installed.
+        crate::cohere::tune();
+        let cohere = crate::cohere::Cohere::for_preview(&language);
+        let context = cohere
+            .is_none()
+            .then(|| load_preview_whisper(&crate::models::find().unwrap(), true).unwrap());
+        let engine = match (&cohere, &context) {
+            (Some(cohere), _) => Engine::Cohere(cohere),
+            (None, Some(context)) => Engine::Whisper(context),
+            (None, None) => unreachable!(),
+        };
         let mut ahead = Ahead::default();
         let mut levels = [Levels::default(), Levels::default()];
         let (mut heard, mut during, mut passes) = (0, 0.0, 0);
@@ -2569,7 +2837,7 @@ mod tests {
                 let started = Instant::now();
                 if ahead
                     .step(
-                        &context, &mic, &computer, 0, heard, &levels, &language, &abort,
+                        engine, &mic, &computer, 0, heard, &levels, &language, &abort,
                     )
                     .unwrap()
                 {
@@ -2578,7 +2846,7 @@ mod tests {
                 }
             }
         }
-        drop(context);
+        drop((context, cohere));
 
         let words = |transcript: &Transcript| -> Vec<String> {
             transcript
@@ -2599,7 +2867,6 @@ mod tests {
         let started = Instant::now();
         let after = transcribe(&mic, &computer, &language, &events, &abort).unwrap();
         let after_secs = started.elapsed().as_secs_f64();
-
         let (a, b) = (words(&after), words(&with));
         let mut previous: Vec<u32> = (0..=b.len() as u32).collect();
         for (i, x) in a.iter().enumerate() {
@@ -2614,7 +2881,7 @@ mod tests {
             previous = current;
         }
         println!(
-            "{:.0} min, {passes} passes during the call ({during:.0} s of whisper); \
+            "{:.0} min, {passes} passes during the call ({during:.0} s of the engine); \
              after Stop {with_secs:.1} s instead of {after_secs:.1} s; \
              {} lines instead of {}, words that differ {:.1} %",
             computer.len() as f64 / WHISPER_RATE as f64 / 60.0,
