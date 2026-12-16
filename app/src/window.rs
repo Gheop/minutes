@@ -472,6 +472,11 @@ impl MinutesWindow {
         self.imp().toasts.add_toast(adw::Toast::new(message));
     }
 
+    /// `what` went wrong, and why.
+    fn toast_error(&self, what: &str, why: impl std::fmt::Display) {
+        self.toast(&format!("{what}: {why}"));
+    }
+
     /// Recording or transcribing: nothing else may start meanwhile.
     fn set_busy(&self, busy: bool) {
         let recording = self.imp().recording.borrow().is_some();
@@ -572,7 +577,7 @@ impl MinutesWindow {
         if let Err(e) = started {
             mic.stop_recording();
             system.stop_recording();
-            self.toast(&format!("{}: {e}", gettext("Could not start recording")));
+            self.toast_error(&gettext("Could not start recording"), e);
             return;
         }
         imp.muted_here.set(false);
@@ -825,10 +830,7 @@ impl MinutesWindow {
                     win.show_ready();
                 }
                 Err(e) => {
-                    win.toast(&format!(
-                        "{}: {e}",
-                        gettext("Could not write the transcript")
-                    ));
+                    win.toast_error(&gettext("Could not write the transcript"), e);
                     win.show_ready();
                 }
             }
@@ -1181,7 +1183,7 @@ impl MinutesWindow {
             })
             .and_then(|()| review::settle(dir, &spellings[0]));
         if let Err(e) = written {
-            self.toast(&format!("{}: {e}", gettext("Could not keep the word")));
+            self.toast_error(&gettext("Could not keep the word"), e);
         }
         self.show_meeting(dir);
     }
@@ -1193,7 +1195,7 @@ impl MinutesWindow {
             .try_for_each(|spelling| minutes_engine::models::ignore(spelling))
             .and_then(|()| review::settle(dir, &spellings[0]));
         if let Err(e) = written {
-            self.toast(&format!("{}: {e}", gettext("Could not set the word aside")));
+            self.toast_error(&gettext("Could not set the word aside"), e);
         }
         self.update_review_banner();
     }
@@ -1683,7 +1685,7 @@ impl MinutesWindow {
             if let Err(e) = result
                 && e != CANCELLED
             {
-                win.toast(&format!("{}: {e}", gettext("Could not write the summary")));
+                win.toast_error(&gettext("Could not write the summary"), e);
             }
         });
     }
@@ -1824,7 +1826,7 @@ impl MinutesWindow {
                 self.load_meetings();
                 self.show_meeting(&moved);
             }
-            Err(e) => self.toast(&format!("{}: {e}", gettext("Could not rename the meeting"))),
+            Err(e) => self.toast_error(&gettext("Could not rename the meeting"), e),
         }
     }
 
@@ -1872,10 +1874,7 @@ impl MinutesWindow {
                 self.show_ready();
                 self.toast(&gettext("Meeting moved to the trash"));
             }
-            Err(e) => self.toast(&format!(
-                "{}: {e}",
-                gettext("Could not move the meeting to the trash")
-            )),
+            Err(e) => self.toast_error(&gettext("Could not move the meeting to the trash"), e),
         }
     }
 
