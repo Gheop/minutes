@@ -87,15 +87,7 @@ fn silence_to_add(expected: u64, written: u64) -> u64 {
 
 /// Writes `bytes` of silence to `file`.
 fn write_silence(file: &mut BufWriter<File>, bytes: u64) {
-    let zeros = [0u8; 4096];
-    let mut left = bytes;
-    while left > 0 {
-        let n = left.min(zeros.len() as u64) as usize;
-        if file.write_all(&zeros[..n]).is_err() {
-            return;
-        }
-        left -= n as u64;
-    }
+    let _ = std::io::copy(&mut std::io::repeat(0).take(bytes), file);
 }
 
 #[derive(Clone)]
