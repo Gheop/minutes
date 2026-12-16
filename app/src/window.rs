@@ -1547,6 +1547,11 @@ impl MinutesWindow {
         let Some(path) = self.imp().preview_file.borrow().clone() else {
             return;
         };
+        self.launch(&path);
+    }
+
+    /// Opens a file or folder in the app that shows it.
+    fn launch(&self, path: &Path) {
         gtk::FileLauncher::new(Some(&gio::File::for_path(path))).launch(
             Some(self),
             gio::Cancellable::NONE,
@@ -1760,11 +1765,7 @@ impl MinutesWindow {
 
     fn open_meeting_folder(&self) {
         if let Some(dir) = self.imp().shown.borrow().clone() {
-            gtk::FileLauncher::new(Some(&gio::File::for_path(dir))).launch(
-                Some(self),
-                gio::Cancellable::NONE,
-                |_| {},
-            );
+            self.launch(&dir);
         }
     }
 
@@ -1911,11 +1912,7 @@ impl MinutesWindow {
     fn open_folder(&self) {
         let root = session::meetings_root();
         let _ = session::private_dir(&root, &root);
-        gtk::FileLauncher::new(Some(&gio::File::for_path(root))).launch(
-            Some(self),
-            gio::Cancellable::NONE,
-            |_| {},
-        );
+        self.launch(&root);
     }
 }
 
