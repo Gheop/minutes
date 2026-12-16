@@ -1606,11 +1606,7 @@ impl MinutesWindow {
             imp.meeting_views.set_visible_child_name("transcript");
             return;
         }
-        let writing = imp
-            .summarizing
-            .borrow()
-            .as_ref()
-            .is_some_and(|(d, _)| d == dir);
+        let writing = self.summarizing(dir);
         let text = std::fs::read_to_string(dir.join(summary::SUMMARY)).ok();
         let notes = session::notes(dir);
         if writing {
@@ -1637,6 +1633,12 @@ impl MinutesWindow {
             } else {
                 "transcript"
             });
+    }
+
+    /// Whether the summary of the meeting in `dir` is being written.
+    fn summarizing(&self, dir: &Path) -> bool {
+        let summarizing = self.imp().summarizing.borrow();
+        summarizing.as_ref().is_some_and(|(d, _)| d == dir)
     }
 
     fn summarize_shown(&self) {
@@ -1821,12 +1823,7 @@ impl MinutesWindow {
     fn rename_meeting(&self, dir: &Path, title: &str) {
         let imp = self.imp();
         // Its folder moves: a summary being written there would be lost.
-        if imp
-            .summarizing
-            .borrow()
-            .as_ref()
-            .is_some_and(|(d, _)| d == dir)
-        {
+        if self.summarizing(dir) {
             self.toast(&gettext(
                 "Wait for the summary to be written before renaming",
             ));
@@ -1878,12 +1875,7 @@ impl MinutesWindow {
 
     fn delete_meeting(&self, dir: &Path) {
         let imp = self.imp();
-        if imp
-            .summarizing
-            .borrow()
-            .as_ref()
-            .is_some_and(|(d, _)| d == dir)
-        {
+        if self.summarizing(dir) {
             self.cancel_summary();
         }
         if let Some(player) = imp.player.borrow_mut().take() {
