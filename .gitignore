@@ -2,3 +2,4 @@
 /bench/.cache
 __pycache__/
 bench/bin/
+/target-arch
