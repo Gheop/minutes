@@ -1,38 +1,272 @@
 # Minutes
 
-A meeting recorder and transcriber for GNOME. It records your microphone and what your computer plays as two tracks, and when the meeting ends you get a transcript with who said what and a summary of what was decided, both made on your own machine.
+[![Bench](https://github.com/Gheop/minutes/actions/workflows/bench.yml/badge.svg?branch=main)](https://github.com/Gheop/minutes/actions/workflows/bench.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-No bot joins the call and no audio leaves your computer. It works with Teams, Meet, Zoom or anything else that plays sound, because it listens to your devices, not to the meeting service.
+Minutes takes the notes of your meetings for you. It records your calls on GNOME, and when the call ends you get a transcript that says who said what, and a summary with the decisions and who does what next. Everything is made on your own computer.
 
-> **Status: early.** The engine records, transcribes and tells speakers apart, and is tested. The GNOME app records, transcribes, shows the transcript and writes a summary; a Shell extension shows it in the top bar. It notices calls and offers to record them. Renaming speakers and playback are still to come.
+No bot joins the call, and no audio leaves your machine. Minutes listens to your microphone and to what your computer plays, so it works with Teams, Meet, Zoom or anything else that makes sound.
 
 <p align="center"><img src="docs/screenshots/ready.webp" alt="Minutes ready to record: the meeting name, the language, and the Record button" width="320">&nbsp;<img src="docs/screenshots/summary.webp" alt="The summary of a meeting in Minutes: a short summary, the decisions and the action items, each in its own card" width="320">&nbsp;<img src="docs/screenshots/transcript.webp" alt="A transcript in Minutes: each paragraph with its speaker and time, the meetings listed on the left" width="320"></p>
 
-## Where it comes from
+## A meeting with Minutes
 
-Minutes starts from [omarchy-meeting-recorder](https://github.com/jankeesvw/omarchy-meeting-recorder) by Jankees van Woezik, a recorder built for Omarchy and Hyprland. Its engine is kept: two-track capture through PipeWire, echo removal, local transcription with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), speaker diarization with NVIDIA's [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization), crash recovery and the benchmark suite. The git history is kept too, so fixes made there can be brought here with `git cherry-pick`.
+**Before the call.** Minutes waits in the background and notices when a call starts: an app that takes your microphone and plays sound for ten seconds. It shows a notification with a Record button and reminds you to tell the others first. It never records on its own.
 
-What Minutes changes:
+**During the call.** A red dot and a timer sit in the top bar. The transcript appears as people speak, a few seconds behind them. You can type notes on the side, and mute your microphone in Minutes or in Teams. Connected to Teams, Minutes puts a name on each line as it comes.
 
-- **A native GNOME app** in GTK 4 and libadwaita, following the GNOME Human Interface Guidelines, translated with gettext (English and French first).
-- **A GNOME Shell extension**: recording state in the top bar, controls, and a notification when a transcript is ready.
-- **Call detection**: when an app opens the microphone and plays sound for a while, Minutes offers to record. It asks; it does not start on its own, because the other people in the call have to know they are recorded.
-- **Real names for the other side**, taken from the meeting app where it exposes them (Teams first), instead of "Remote 1" and "Remote 2".
-- **GPU transcription** through Vulkan (any recent GPU) or CUDA (NVIDIA), and a glossary for names and jargon whisper gets wrong.
+**After the call.** About half a minute after you press Stop, the transcript is ready: paragraphs with a speaker and a time, in a folder only your account can read. A summary follows, with the decisions, the action items and who does them, the open questions, and the topics with the time each starts at. Minutes then asks you about the few words it was unsure of, such as a name or an acronym, and remembers your answers for the next meetings.
+
+**If something goes wrong.** A crash, a logout or a power cut loses nothing: the next start offers to finish the transcript of the interrupted recording.
+
+> **Status: early.** Recording, transcription, speakers, the summary, call detection and the top bar extension work and are tested. Renaming speakers in the app and playing a whole meeting back are still to come.
+
+## Quick start
+
+You need GNOME with PipeWire, and a Rust toolchain to build Minutes.
+
+1. Install the build dependencies listed in [Requirements](#requirements).
+2. Clone this repository and go into it.
+3. Run the installer with the GPU build:
+
+   ```bash
+   ./install.sh --features vulkan --autostart
+   ```
+
+4. Log out and log in again. This loads the top bar extension.
+5. Open Minutes, type a meeting name, and click **Record**.
+
+The first transcript downloads the speech models from Hugging Face.
 
 ## Install
 
+### Requirements
+
+To run Minutes, you need:
+
+- PipeWire, with `parec` and `pacat`.
+- `ffmpeg` with libopus.
+- GTK 4, and libadwaita 1.6 or newer.
+- gettext.
+
+To build Minutes, you also need Rust and CMake.
+
+- For the Vulkan build, install the Vulkan headers and `glslc`. On Fedora, install `vulkan-headers` and `glslc`. On Arch, install `vulkan-headers` and `shaderc`.
+- For the CUDA build, install the CUDA toolkit. Put `nvcc` on the `PATH`. The toolkit must support your GCC version.
+
+### Install for your user
+
+`install.sh` builds Minutes and installs it in `~/.local`.
+
 ```bash
-./install.sh                                   # for your user, in ~/.local
-./install.sh --features vulkan                 # whisper on the GPU
+./install.sh                                   # CPU only
+./install.sh --features vulkan                 # whisper on the GPU (recommended)
 CUDAARCHS=86 ./install.sh --features cuda      # whisper on an NVIDIA GPU through CUDA
 ./install.sh --autostart                       # also start in the background at login
-./install.sh --uninstall
+./install.sh --uninstall                       # remove Minutes; meetings and settings stay
 ```
 
-It installs the app with its launcher, icon and French translation, and the Shell extension, which shows up after you log out and back in. With `--autostart`, Minutes starts at login without a window and without touching the microphone: it only watches for calls, to offer recording them. The microphone is used while the window is open (for the meters) or a recording goes on; closing the window hides it and lets the microphone go.
+The installer adds the app, its launcher, its icon, the French translation and the Shell extension. The extension shows after you log out and log in again.
 
-## Build and run
+With `--autostart`, Minutes starts at login without a window. It does not use the microphone then. It only watches for calls. The microphone is in use only while the window is open, for the meters, or while a recording goes on. Close the window to hide it and release the microphone.
+
+### Choose a build
+
+Use the Vulkan build, also on an NVIDIA card. On an RTX 2050, it transcribes as fast as CUDA: 42.3 s against 44.4 s for 5 minutes of call, with the same quality. Minutes waiting in the background takes 58 MB instead of 237 MB, because the CUDA libraries fill over 100 MB once loaded.
+
+The Vulkan build also finds the speakers on the GPU, through ONNX Runtime's WebGPU: 2.6 s instead of 15.6 s on the CPU for 5 minutes of call. Its library, `libwebgpu_dawn.so`, goes in `~/.local/lib/minutes`.
+
+Whisper runs on the first dedicated GPU. To pick another one, set `GGML_VK_VISIBLE_DEVICES`. The first transcript after a new build takes about 10 s more, because the driver compiles the shaders once.
+
+With CUDA, set `CUDAARCHS` to the compute capability of your card, for example `86` for an RTX 30 series.
+
+### Install the Shell extension alone
+
+`install.sh` installs the extension for you. To install it alone:
+
+```bash
+extension/build.sh --install                  # then log out and log in
+gnome-extensions enable minutes@gheop.github
+```
+
+The extension shows in the top bar while Minutes records, is paused or writes a transcript. It shows a red dot and the time, with a menu to pause, stop or open Minutes. It stays hidden the rest of the time. It reads the state of Minutes over D-Bus, through the `status` action of the app.
+
+## Use
+
+### Record a call
+
+1. Accept the notification when a call starts, or open Minutes.
+2. Type a name for the meeting and choose the language.
+3. Tell the other people that you record the call.
+4. Click **Record**.
+5. Click **Stop** at the end, or leave the call.
+
+Minutes stops by itself when the call ends. It waits about fifteen seconds without the call's sound. With Teams and `teams_debug_port`, it stops within two seconds after you leave the call. While Teams says that the call goes on, a quiet call does not stop the recording. Each automatic stop goes to the journal with its reason.
+
+### Follow the preview during the call
+
+The preview of the transcript shows in the window under the meters. Click the indicator in the top bar to see it there too. What someone still says shows in grey and changes every second. It becomes a line when they pause.
+
+On a two-minute call replayed at its own pace, the grey draft was 1.7 to 1.9 s behind the speech (90th percentile). The finished lines were 3.2 to 3.5 s behind (median of three runs).
+
+The preview is rougher than the final transcript. It does not tell apart several voices on one side. It also tries a hard passage once instead of four times. The `live-sim` branch measures why a live transcript stays below the final one, in `bench/LIVE.md`.
+
+When you stop, Minutes saves the preview as `transcript-preview.md` in the meeting folder. You can copy or open it while the final transcript is made. The preview file stays in the folder.
+
+The preview needs whisper on a GPU (the `vulkan` or `cuda` build). On the CPU, the default model is slower than the call. To get a preview on the CPU, set a smaller model:
+
+```toml
+live_model = "small"
+```
+
+### Get the transcript soon after Stop
+
+With the preview on the transcript's own model, Minutes writes most of the final transcript during the call. Every 20 s of speech, whisper transcribes it with the final settings. After Stop, only the last stretches are left, and then the voices are told apart over the whole call.
+
+On two recorded meetings of 57 and 63 minutes, the transcript was ready 31 and 34 s after Stop, instead of 312 and 302 s. The words differ a little from a transcript made at the end: 5 % on one meeting, 24 % on the other. Most differences are "euh", "bah" and "ouais", and commas. If this work fails or falls behind, the transcript after Stop does the rest from the recording.
+
+### Take notes
+
+While you record, type in the **Notes** field under the buttons: a question, a name, "budget?". Minutes keeps your notes as you type. They go to `notes.md` in the meeting folder, and come first in the summary.
+
+### Read the summary
+
+After the transcript, the **Summary** tab shows a short summary, the decisions, the action items with who does them, the open questions, and the topics with their start time. **Copy** copies the tab that you see.
+
+By default, the summary is written on your computer. [Qwen3.5 4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Apache 2.0) runs in [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). Minutes starts llama.cpp for the summary and stops it after, so the GPU memory is free for the next call.
+
+- The first summary needs a click on a button. It downloads 2.8 GB: llama.cpp's Vulkan build (30 MB) and the model. Both are fixed versions, checked against their SHA-256.
+- After that, each meeting gets its summary when its transcript is done.
+- On an RTX 2050 with 4 GB, an hour of French meeting took 108 and 125 s, with 3.2 GB of GPU memory.
+- A meeting longer than an hour and a half is summarized in parts first.
+- A new recording stops a summary in progress. Use the button to write it again later.
+
+Check the summary before you send it. On the two meetings tried, the decisions and action items were correct. A name or a date can be wrong when the transcript has it wrong.
+
+### Have Claude Code or Codex write the summary
+
+If [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`) or [Codex](https://developers.openai.com/codex) (`codex`) is installed, you can choose it in Preferences. It writes the summary through your own account.
+
+They write better summaries. On the bench's demo call, Claude gave each "Remote" the first name said in the call and kept every figure, in 15 s against 25 s for the local model.
+
+The transcript and your notes then go to Anthropic or OpenAI. Make this choice with the people of the meeting in mind. Under each summary, Minutes shows who wrote it. They run with no tools, in an empty folder, and read only what Minutes gives them.
+
+To have one meeting written by another writer, use **Write Again With** under its summary. This does not change the setting. In Preferences, you can also turn the summary off.
+
+### Check the uncertain words
+
+After a meeting, Minutes can show "5 words to check" above the transcript. These are words that whisper was unsure of, or wrote in several ways: names, tools, acronyms. Click **Check…** to see the sentence, hear the moment, and choose:
+
+- **Keep this spelling**, corrected if necessary. Minutes fixes the transcript now. A `fix` line corrects the wrong spellings from now on. The word joins the `prompt`, so whisper expects it in the next meetings.
+- **Set aside**. Minutes adds an `ignore` line and does not ask about this word again.
+
+Minutes asks about 10 words a meeting at most. Close spellings of one word come first ("Zabix", "Zabitz"), then the words that whisper was least sure of.
+
+Minutes does not ask about a word that whisper wrote with high confidence, even if the dictionary does not know it (Grafana, Kubernetes). On two real meetings, correct terms like these came out at 0.94 and above, and mistakes below 0.2. The dictionary comes from hunspell, if installed (`hunspell-fr` for French). Without hunspell, Minutes asks only about close spellings. Minutes also skips the words in your settings and the names of the people in the call, so the list gets shorter meeting after meeting.
+
+### Mute your microphone
+
+Click **Mute My Microphone**, in the window or in the top bar menu. While it is on, Minutes records silence on your side. The track keeps its length, so the two sides stay in step. What you say while muted stays out of the preview and the transcript.
+
+### Connect Minutes to Teams
+
+Minutes can read the Teams window if Teams runs with a debugging port. Start teams-for-linux with `--remote-debugging-port`, then set the same port in the config:
+
+```toml
+teams_debug_port = 9222
+```
+
+Twice a second during a recording, Minutes reads whether you are muted in Teams, your name, who else is in the call, and whose tile Teams lights up. It only reads the page. It never clicks or sends anything. Set the port only if you accept this: the port gives full control of Teams to any program on your computer.
+
+With the port set:
+
+- When you mute yourself in Teams, Minutes records silence on your side too. Teams muting alone stops only what Teams sends, and your microphone still hears you.
+- Each preview line from the other side gets the name of the person that Teams showed speaking.
+- In the transcript, each voice on the other side gets the name Teams showed during most of its lines (at least three lines, each name used once). Your side gets your name.
+- Whisper gets the names of the people in the call, so it spells them as Teams does.
+- The meeting folder keeps who Teams showed speaking, in `teams-speaking.json`, with a sample every half second. You can check the voices of the transcript against it.
+
+People who share one room system show as one tile. The transcript then tells their voices apart but does not name them.
+
+A Bluetooth headset such as AirPods gives its microphone only in its headset profile. Teams switches to this profile when a call starts. Outside a call, Minutes hears nothing from the headset. Minutes does not switch the profile itself, because this would bring your music down to phone quality.
+
+### Use one voice at your microphone
+
+Minutes tells apart the voices on each side, so two people at your microphone come out as two. When you are alone, your own voice can split in two as you move or as the room sound changes. To keep your side as one person, set:
+
+```toml
+alone_at_mic = true
+```
+
+### Rename or delete a meeting
+
+Open the menu at the top right of a meeting:
+
+- **Rename Meeting…** changes the name in the meeting list, in the transcript heading and on the folder. The folder keeps its date in front, for example "202609260930 Theme Picker Review".
+- **Delete Meeting…** moves the meeting folder to the trash after you confirm, with the recording, the transcript, the summary and the notes. You can restore it from the trash.
+- **Open Meeting Folder** shows the files.
+
+### Use the command line
+
+```bash
+minutes MEETING_FOLDER                                    # open a meeting
+minutes transcribe MIC_AUDIO COMPUTER_AUDIO               # print a transcript as Markdown
+minutes transcribe-file AUDIO_FILE                        # print a transcript of one file
+minutes summarize MEETING_FOLDER [--by local|claude|codex] # write a summary
+minutes write-up RECORDING_FOLDER [--into FOLDER]         # do what the app does after Stop
+```
+
+Only the first command opens a window. The others print their result in the terminal.
+
+## How it keeps your meetings
+
+### Your data
+
+Recordings and transcripts stay on your computer, in folders that only your account can read. Minutes creates `~/Documents/Meetings` and the recordings in progress under `~/.cache` with mode `700`, since they hold the voices of people who did not choose where they are kept.
+
+Minutes downloads the speech models from Hugging Face at a fixed revision and checks each file against its SHA-256 before use. It refuses and deletes a file that differs. The summary model and llama.cpp are checked the same way. llama.cpp's server listens only on your computer, with a key that Minutes makes for each summary.
+
+Your `prompt`, `fix` and `ignore` lines stay in your config, on your computer.
+
+### Nothing lost
+
+If Minutes stops during a recording (a crash, a logout, a power cut), the raw audio stays in `~/.cache`. At the next start, a banner offers to write its transcript or delete it. When Minutes starts in the background, a notification tells you.
+
+Each track keeps its own time. When a device stops sending sound, for example a headset asleep or taken off, Minutes fills the missed time with silence. The two sides stay in step, and the window says that your microphone sends nothing.
+
+### Call detection
+
+Every three seconds, Minutes looks at the PipeWire graph. An app that takes the microphone and plays sound for ten seconds is in a call: Teams, Meet in a browser or Zoom, with no code for any of them. A video (sound out only) or a voice memo (microphone only) is not a call.
+
+## Configuration
+
+Minutes reads `~/.config/minutes/config.toml`. Preferences writes the summary settings for you, and the words to check write `prompt`, `fix` and `ignore`.
+
+```toml
+model = "large-v3-turbo"
+prompt = "Budget review with Maya Okafor and Tom Lindqvist: the CAPEX, the SLA, Kubernetes."
+fix = "Okafur => Okafor"
+```
+
+| Key | Default | What it does |
+|-----|---------|--------------|
+| `model` | `large-v3-turbo` | The whisper model for the transcript. |
+| `live_model` | `model` on a GPU build, none on the CPU | The whisper model for the preview during the call. |
+| `prompt` | none | Names and words that whisper should expect, for the whole recording. |
+| `fix` | none | `WRONG => RIGHT`: a replacement in the finished transcript. One line for each word. |
+| `ignore` | none | A word set aside in the words to check. One line for each word. |
+| `summary` | `true` | `false` turns off the summary after each meeting. |
+| `summary_by` | `local` | Who writes the summary: `local`, `claude` or `codex`. Minutes uses `local` if the one you set is not installed. |
+| `alone_at_mic` | `false` | `true` keeps your side of the call as one person. |
+| `teams_debug_port` | none | The debugging port of teams-for-linux, to read the Teams window. |
+
+About `model`: `large-v3-turbo-q5_0` is the same model in 5 bits, a third of the size (574 MB). On one laptop, it made a 42-minute French hearing 6 % faster with the same text, but a 17-minute English meeting 10 % slower, because whisper had to try hard passages again more often. Use it mostly when the GPU is short of memory. `large-v3-turbo-q8_0` (874 MB) lost a passage once in the tests. `tiny` to `large-v3` are the other models that whisper.cpp offers.
+
+About `prompt` and `fix`: on a French meeting, `prompt` brought misspelled work terms from 13 down to 2 in 74 minutes. A word that whisper still gets wrong needs a `fix` line.
+
+## Development
+
+### Build and run from source
 
 ```bash
 cargo run --release -p minutes                                  # CPU
@@ -40,121 +274,15 @@ cargo run --release -p minutes --features vulkan                # GPU
 CUDAARCHS=86 cargo run --release -p minutes --features cuda     # NVIDIA GPU; set your card's compute capability
 ```
 
-It needs PipeWire with `parec` and `pacat`, `ffmpeg` with libopus, GTK 4 and libadwaita 1.6 or newer, gettext, and Rust and CMake to build. The Vulkan build needs the Vulkan headers and `glslc` (`vulkan-headers` and `glslc` on Fedora, `vulkan-headers` and `shaderc` on Arch); the CUDA build needs the CUDA toolkit with `nvcc` on the `PATH`, recent enough for your GCC.
-
-The Vulkan build also finds the speakers on the GPU, through ONNX Runtime's WebGPU (Vulkan underneath): 2.6 s instead of 15.6 s on the CPU for 5 minutes of call. Its library, `libwebgpu_dawn.so`, is installed in `~/.local/lib/minutes`.
-
-Prefer Vulkan, also on an NVIDIA card. On an RTX 2050 it transcribes as fast as CUDA (42.3 s against 44.4 s for 5 minutes of call) with the same quality, and the instance waiting in the background takes 58 MB instead of 237 MB: the CUDA libraries fill over 100 MB as soon as they are loaded. Whisper runs on the first dedicated GPU; `GGML_VK_VISIBLE_DEVICES` picks another. The first transcript after a new build takes about 10 s longer, while the driver compiles the shaders once.
-
-`minutes <meeting folder>` opens a meeting. `minutes transcribe <mic> <computer>` and `minutes transcribe-file <audio>` print a transcript as Markdown without opening a window.
-
-## Preview during the call
-
-While Minutes records, it writes a preview of the transcript as the call goes on: in the window under the meters, and in the top bar when you click the indicator. What someone is still saying shows greyed, redrawn every second, and turns into a line of its own once they pause. Replaying a two-minute call at its own pace, the grey draft ran 1.7 to 1.9 s behind the speech at most (90th percentile), and the finished lines 3.2 to 3.5 s (median, three runs).
-
-It is rougher than the transcript made at the end: it finds speech on what has been heard so far, does not tell voices on one side apart, and gives whisper a window fitted to a few seconds of speech with one second try instead of four when a piece decodes badly. A line said again word for word among the last few on its side is dropped, since whisper sometimes gives back the text before it. Why a live transcript as good as the final one was not reached is measured on the `live-sim` branch, in `bench/LIVE.md`.
-
-When you stop, the preview is saved at once as `transcript-preview.md` in the meeting folder, to copy or open while the real transcript is made. That one replaces nothing: the preview stays in the folder.
-
-The real transcript is mostly made during the call too. When the preview runs the transcript's own model, the same thread hands whisper each side's finished stretches, 20 s of speech at a time, with the settings of the transcript after the call and with word times aligned, and keeps the words in `live.json` in the recording's folder. After Stop only the last stretches are left, then the voices are told apart over the whole call as before. Replaying two recorded meetings of 57 and 63 minutes, the transcript was ready 31 and 34 s after Stop instead of 312 and 302 s; whisper worked 348 and 289 s in all during each call, a few seconds every half minute. The gains and noise floors are those known when each batch goes, so the words differ a little from a transcript made at the end: on the second meeting 5 % of them, on the first 24 %, mostly "euh", "bah" and "ouais" kept and commas placed differently, and a sentence said twice that the transcript made at the end wrote once. If that work fails or falls behind, the transcript after Stop does the rest from the recording, as before.
-
-It needs whisper on a GPU (the `cuda` or `vulkan` build). On the CPU the usual model is slower than the call, so there is no preview unless you set a smaller model for it:
-
-```toml
-live_model = "small"
-```
-
-## Notes and summary
-
-While Minutes records, a Notes field under the buttons takes what you type: a question to settle, a name, "budget?". The notes are kept as you type, and go to `notes.md` in the meeting folder.
-
-After the transcript, a Summary tab shows the minutes of the meeting: a short summary, the decisions, the action items with who does them, the open questions, and the topics with the time each starts at. Your notes come first in it. Copy takes the tab you are on.
-
-The summary is written on your computer by [Qwen3.5 4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Apache 2.0) in [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), started for the summary and stopped after it, so it leaves the GPU's memory to the next call. The first summary is asked for with a button, as it downloads 2.8 GB: llama.cpp's own Vulkan build (30 MB) and the model; both are fixed versions checked against their SHA-256. After that, every meeting gets its summary once its transcript is done. On an RTX 2050 with 4 GB, an hour of French meeting took 108 and 125 s, with 3.2 GB of the GPU's memory. A meeting longer than an hour and a half is summarized in parts first. Starting a recording stops a summary being written; the button writes it again later.
-
-It is a draft to check: on the two meetings it was tried on, the decisions and the action items were the ones said, but a name or a date can come out wrong when the transcript has them wrong.
-
-When [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`) or [Codex](https://developers.openai.com/codex) (`codex`) is installed, Preferences can have it write the summaries instead, through your own account. They write better ones: on the bench's demo call, Claude gave each "Remote" the first name said in the call and kept every figure, in 15 s where the model here took 25 s. The transcript and your notes then go to Anthropic or OpenAI, so it is a choice to make knowing who was in the meeting; the summary says under it who wrote it. They run with no tools, in an empty folder, and only read what Minutes gives them. Write Again With, under a summary, has one meeting written by another without changing the setting.
-
-In Preferences, the summary can also be turned off. From the command line, `minutes summarize <meeting folder> [--by local|claude|codex]` writes one.
-
-## Renaming and deleting a meeting
-
-The menu at the top right of a meeting has Rename Meeting…: the new name goes to the meeting list, the transcript's heading and the folder, which keeps its date in front ("202609260930 Theme Picker Review"). It also has Delete Meeting…: after you confirm, its folder goes to the trash, with the recording, the transcript, the summary and the notes, and can be restored from there. Open Meeting Folder shows the files.
-
-## Nothing lost
-
-If Minutes stops while it records (a crash, a logout, a power cut), the raw audio stays in `~/.cache`, and the next start shows a banner to write its transcript or delete it; started in the background, Minutes says so in a notification.
-
-Each track keeps time on its own: when a device stops sending sound (a headset asleep or taken off), the time it missed is filled with silence, so the two sides stay in step, and the window says that your microphone sends nothing.
-
-## Your data
-
-Recordings and transcripts stay on your computer, in folders only your account can read: `~/Documents/Meetings` and the recordings in progress under `~/.cache` are created with mode `700`, since they hold the voices of people who did not choose where they are kept.
-
-The speech models are downloaded from Hugging Face at a fixed revision, and each file is checked against its SHA-256 before it is used; a file that differs is refused and deleted. The summary model and llama.cpp are checked the same way, and llama.cpp's server only listens on this computer, with a key Minutes makes for each summary.
-
-## Alone at your microphone
-
-Minutes tells apart the voices on each side, so that two people sharing your microphone come out as two. When you are alone at it, that can split your own voice in two as you move or as the room's sound mixes in; say so in the config and your side is one person, you:
-
-```toml
-alone_at_mic = true
-```
-
-## Muting your microphone
-
-The **Mute My Microphone** button (in the window and in the top bar menu) records silence on your side while it is on: the track keeps its length, so the two sides stay in step. What you say while muted stays out of the preview and the transcript.
-
-With Teams, Minutes can follow your mute button there too. Muting yourself in Teams only stops what Teams sends; your microphone still hears you, and so would Minutes. If Teams runs with a debugging port (teams-for-linux started with `--remote-debugging-port`), set it in the config:
-
-```toml
-teams_debug_port = 9222
-```
-
-Twice a second while recording, Minutes then reads the Teams window: whether you are muted there, your name, who else is in the call, and whose tile Teams lights up as they speak. It only reads the page, never clicks or sends anything, and only when this is set, since that port gives full control of Teams. With it:
-
-- while you are muted in Teams your side is recorded as silence;
-- each line of the preview from the other side takes the name of the person Teams showed speaking as it was said;
-- in the transcript, each voice found on the other side takes the name Teams showed during most of its lines (three at least, each name once), and your side takes yours;
-- whisper is told the names of the people in the call, so it spells them as Teams does.
-- who Teams showed speaking is kept in the meeting folder as `teams-speaking.json`, a sample every half second, to check the voices of the transcript against.
-
-People sharing one room system show as that one tile: the transcript then tells their voices apart without naming them.
-
-A Bluetooth headset such as AirPods only gives its microphone once an app switches it to its headset profile, as Teams does when a call starts; outside a call Minutes hears nothing from it, and does not switch it itself, since that would bring your music down to phone quality.
-
-## Words to check
-
-After a meeting, Minutes may show "5 words to check" above its transcript. These are the words whisper was unsure of, or wrote several ways: names, tools, acronyms. For each, Check… shows the sentence it is in, plays the moment it was said, and asks what to do:
-
-- **Keep this spelling**, corrected if needed: the transcript is fixed now, a `fix` line catches the wrong spellings from now on, and the word joins the `prompt`, so whisper expects it in the next meetings;
-- **Set aside**: an `ignore` line, and the word is not asked about again.
-
-At most 10 words a meeting, close spellings of one word first ("Zabix", "Zabitz"), then the words whisper was least sure of. A word the dictionary does not know but whisper wrote sure of itself (Grafana, Kubernetes) is not asked: on two real meetings, right terms like these came out at 0.94 and above, the mistakes below 0.2. The dictionary comes from hunspell when it is installed (`hunspell-fr` for French); without it, only close spellings are asked about. Words the settings already have, and the names of the people in the call, are not asked either, so the list shrinks meeting after meeting.
-
-## Call detection
-
-While Minutes runs, it looks at the PipeWire graph every three seconds. An app that both takes the microphone and plays sound for ten seconds is in a call: Teams, Meet in a browser, Zoom, without Minutes knowing any of them. A video (sound out only) or a voice memo (microphone only) is not. Minutes then shows a notification with a Record button, and reminds you to tell the others first; it never starts on its own. When the call it records ends, it stops and says so: after about fifteen seconds without the call's sound, or within two seconds of leaving a Teams call when it reads Teams (`teams_debug_port`). While Teams says you are still in the call, a call gone quiet (everyone muted, people waiting to start) is not taken for its end. Each stop Minutes decides on its own is written to the journal with its reason.
-
-## GNOME Shell extension
-
-`extension/` shows in the top bar while Minutes records, is paused or writes a transcript: a red dot and the time, with a menu to pause, stop or open Minutes. It stays hidden the rest of the time. It reads Minutes' state over D-Bus (the `status` action of the app), so it needs nothing but Minutes running.
-
-```bash
-extension/build.sh --install                  # then log out and in
-gnome-extensions enable minutes@gheop.github
-```
-
-## Layout
+### Layout
 
 - `engine/`: recording, transcription, speakers and meeting folders, without GTK, so it runs and is tested without a display. `engine/src/session.rs` is one meeting from Start to transcript.
-- `app/`: the GNOME app (GTK 4, libadwaita, translations in `app/po/`).
 - `engine/src/calls.rs`: telling a call from the PipeWire graph, tested on graphs in `engine/tests/fixtures/pipewire/`.
-- `extension/`: the GNOME Shell extension; `status.js` is what it shows for each state, apart from the Shell so it can be tested.
-- `bench/`: transcript quality (`run.py`, with thresholds) and timing (`perf.py`); `PERF.md` has the numbers.
+- `app/`: the GNOME app in GTK 4 and libadwaita, with translations in `app/po/`.
+- `extension/`: the GNOME Shell extension. `status.js` is what it shows for each state, kept apart from the Shell so it can be tested.
+- `bench/`: transcript quality (`run.py`, with thresholds) and timing (`perf.py`). `PERF.md` has the numbers.
 
-## Testing
+### Tests
 
 ```bash
 cargo test --workspace --release        # the window test needs a display, and is skipped without one
@@ -164,29 +292,17 @@ bench/run.py --ami --check              # transcript and speaker quality against
 bench/write_up.py                       # what happens after Stop, from the raw tracks to the meeting folder
 ```
 
-The CI builds and tests without GPU support: the CUDA toolkit is about 3 GB to install for a job that would only compile. Build with `--features vulkan` (and `--features cuda`) before a release.
+The CI builds and tests without GPU support, because the CUDA toolkit is about 3 GB to install for a job that would only compile. Build with `--features vulkan` (and `--features cuda`) before a release.
 
 Warnings from the app go to the journal: `journalctl --user -t minutes`.
 
-## Configuration
+## Credits
 
-`~/.config/minutes/config.toml` (moved there from `~/.config/omarchy-meeting-recorder/` at the first start of 0.8.0):
-
-```toml
-model = "large-v3-turbo"
-prompt = "Budget review with Maya Okafor and Tom Lindqvist: the CAPEX, the SLA, Kubernetes."
-fix = "Okafur => Okafor"
-```
-
-`model` is `large-v3-turbo` unless set. `large-v3-turbo-q5_0` is the same model in 5 bits, a third of the size (574 MB): on this laptop it made a 42-minute French hearing 6 % faster with the same text, but a 17-minute English meeting 10 % slower, as whisper had to try hard passages again more often; worth it mostly when the GPU is short of memory. `large-v3-turbo-q8_0` (874 MB) lost a passage once in the tests. `tiny` to `large-v3` are the other models whisper.cpp offers.
-
-`summary = false` turns the summary off, and `summary_by = "claude"` or `"codex"` has it written by Claude Code or Codex (Preferences sets both).
-
-`prompt` tells whisper the names and words to expect, for the whole recording: on a French meeting it took misspelled work terms from 13 to 2 in 74 minutes. A word it still gets wrong needs a `fix` line, which replaces it in the finished transcript. Both stay on your computer, in your config, and grow as you answer the words to check after a meeting. `ignore = "word"` lines are the words set aside there.
+Minutes transcribes with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and tells speakers apart with NVIDIA's [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization).
 
 ## License
 
-MIT, like the project it comes from. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
 ## Changelog
 
@@ -290,7 +406,7 @@ MIT, like the project it comes from. See [LICENSE](LICENSE).
 
 ### v0.8.0 — Minutes under its own name (2026-09-27)
 
-- The config, the downloaded models and the recordings waiting in the cache move from `omarchy-meeting-recorder` folders to `minutes` ones at the first start; nothing is downloaded again
+- The config, the downloaded models and the recordings waiting in the cache move to `minutes` folders at the first start; nothing is downloaded again
 - The interface Minutes was forked from is removed, with its AI chapters, its actions and its packaging
 - The bench runs the `minutes` binary, with the same scores
 
@@ -351,7 +467,7 @@ MIT, like the project it comes from. See [LICENSE](LICENSE).
 - The final transcript is still made from the whole recording, with the same quality as before
 - `live_model` in the config sets a smaller model for the preview on computers without a GPU
 
-### v0.1.0 — A GNOME app on the engine of omarchy-meeting-recorder (2026-09-26)
+### v0.1.0 — A GNOME app (2026-09-26)
 
 - New GNOME interface in GTK 4 and libadwaita: the meetings on the left; getting ready, recording, writing the transcript and reading it on the right
 - In English and French
@@ -362,15 +478,3 @@ MIT, like the project it comes from. See [LICENSE](LICENSE).
 - The whisper model loads while the speakers are found
 - Call detection: an app that takes the microphone and plays sound is a call; Minutes offers to record it, and to stop when it ends
 - No more "unknown language" warning when nothing was said
-
-## README changelog
-
-| Version | Date       | Changes                                                       |
-|---------|------------|---------------------------------------------------------------|
-| 1.3.3   | 2026-10-16 | Add the v0.16.3 changelog entry                               |
-| 1.3.2   | 2026-10-15 | Add the v0.16.2 changelog entry                               |
-| 1.3.1   | 2026-10-15 | Add the v0.16.1 changelog entry                               |
-| 1.3.0   | 2026-10-13 | Add renaming a meeting                                        |
-| 1.2.0   | 2026-10-13 | Add summaries by Claude or Codex and deleting a meeting       |
-| 1.1.0   | 2026-10-13 | Add notes and summary, show English screenshots               |
-| 1.0.0   | 2026-10-09 | Add the transcript made during the call and this revision log |
