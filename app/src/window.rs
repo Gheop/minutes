@@ -1078,7 +1078,7 @@ impl MinutesWindow {
             .description(
                 glib::markup_escape_text(&format!(
                     "{} · « {} »",
-                    clock((doubt.at_ms / 1000).max(0) as u64),
+                    clock_ms(doubt.at_ms),
                     doubt.line
                 ))
                 .as_str(),
@@ -1230,6 +1230,11 @@ impl MinutesWindow {
             }
         }
         self.side_name(label)
+    }
+
+    /// A line of the preview as it shows: its time, who said it, and what.
+    fn live_line(&self, who: &str, from: i64, to: i64, text: String) -> (String, String, String) {
+        (clock_ms(from), self.line_name(who, from, to), text)
     }
 
     /// Keeps the names seen in Teams with the recording, so whisper expects
@@ -1411,9 +1416,8 @@ impl MinutesWindow {
             imp.live_list.remove(row);
         }
         for line in &lines {
-            let time = clock((line.start_ms / 1000).max(0) as u64);
             imp.live_list.append(&transcript_row(
-                &time,
+                &clock_ms(line.start_ms),
                 &self.line_name(&line.speaker, line.start_ms, line.end_ms),
                 &line.text,
             ));
@@ -1454,9 +1458,9 @@ impl MinutesWindow {
         }
         if !text.is_empty() {
             imp.live_group.set_visible(true);
-            let time = clock((start_ms / 1000).max(0) as u64);
-            let name = self.line_name(speaker, start_ms, self.heard_ms());
-            let row = transcript_row(&time, &name, &format!("{text} …"));
+            let (time, name, shown) =
+                self.live_line(speaker, start_ms, self.heard_ms(), format!("{text} …"));
+            let row = transcript_row(&time, &name, &shown);
             row.add_css_class("dimmed");
             imp.live_list.append(&row);
             drafts.push((speaker, start_ms, text, row));
@@ -1482,20 +1486,10 @@ impl MinutesWindow {
         let mut lines: Vec<(String, String, String)> = live
             .iter()
             .skip(live.len().saturating_sub(40))
-            .map(|l| {
-                (
-                    clock((l.start_ms / 1000).max(0) as u64),
-                    self.line_name(&l.speaker, l.start_ms, l.end_ms),
-                    l.text.clone(),
-                )
-            })
+            .map(|l| self.live_line(&l.speaker, l.start_ms, l.end_ms, l.text.clone()))
             .collect();
         for (speaker, start_ms, text, _) in self.imp().drafts.borrow().iter() {
-            lines.push((
-                clock((start_ms / 1000).max(0) as u64),
-                self.line_name(speaker, *start_ms, self.heard_ms()),
-                format!("{text} …"),
-            ));
+            lines.push(self.live_line(speaker, *start_ms, self.heard_ms(), format!("{text} …")));
         }
         action.set_state(&lines.to_variant());
     }
@@ -2096,6 +2090,11 @@ pub fn clock(secs: u64) -> String {
     } else {
         format!("{m:02}:{s:02}")
     }
+}
+
+/// `clock` for a time in milliseconds, none before the start.
+fn clock_ms(ms: i64) -> String {
+    clock((ms / 1000).max(0) as u64)
 }
 
 fn date_of(started_at: i64) -> String {
