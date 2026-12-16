@@ -1083,15 +1083,18 @@ pub(crate) fn vulkan_device() -> Option<i32> {
     cfg!(feature = "vulkan").then(gpu_device)
 }
 
-/// The whisper model for the preview, on the GPU when there is one. With
-/// `aligned`, word times are aligned as the transcript after the call needs
-/// them, for transcribing the other side as the call goes on (`Ahead`); the
-/// preview alone tells no voices apart and does without.
+/// A whisper model, on the GPU when there is one. With `aligned`, word times
+/// are aligned as the transcript after the call needs them, also for
+/// transcribing the call as it goes on (`Ahead`); the preview alone tells no
+/// voices apart and does without.
 pub(crate) fn load_preview_whisper(model: &Path, aligned: bool) -> Result<WhisperContext, String> {
     whisper_rs::install_logging_hooks();
     let mut params = WhisperContextParameters::default();
     params.use_gpu(cfg!(any(feature = "vulkan", feature = "cuda")));
     params.gpu_device(gpu_device());
+    // Word times aligned on the attention heads (DTW): the plain token times
+    // drift by up to a second, too much to tell where one speaker takes over.
+    // A model file of unknown kind gets plain token times.
     if aligned && let Some(model_preset) = crate::models::dtw_preset() {
         params.dtw_parameters(DtwParameters {
             mode: DtwMode::ModelPreset { model_preset },
@@ -1544,21 +1547,7 @@ fn load_whisper(events: &Events, abort: &Abort) -> Result<WhisperContext, String
     }
     emit(events, Event::Stage("Loading model".into()));
     emit(events, Event::Progress(0.0));
-    whisper_rs::install_logging_hooks();
-    let mut context_params = WhisperContextParameters::default();
-    context_params.use_gpu(cfg!(any(feature = "vulkan", feature = "cuda")));
-    context_params.gpu_device(gpu_device());
-    // Word times aligned on the attention heads (DTW): the plain token times
-    // drift by up to a second, too much to tell where one speaker takes over.
-    // A model file of unknown kind gets plain token times.
-    if let Some(model_preset) = crate::models::dtw_preset() {
-        context_params.dtw_parameters(DtwParameters {
-            mode: DtwMode::ModelPreset { model_preset },
-            ..Default::default()
-        });
-    }
-    WhisperContext::new_with_params(&model, context_params)
-        .map_err(|e| format!("could not load the model {}: {e}", model.display()))
+    load_preview_whisper(&model, true)
 }
 
 /// Whisper over the stretches of `track` with sound in them, then the lines.
