@@ -58,6 +58,17 @@ impl TeamsSeen {
 }
 
 impl Recording {
+    /// Nothing recorded yet; `since` is None for one that does not run.
+    fn new(staging: PathBuf, note: Note, since: Option<Instant>) -> Self {
+        Recording {
+            staging,
+            note,
+            before: Duration::ZERO,
+            since,
+            speaking: Vec::new(),
+        }
+    }
+
     fn elapsed(&self) -> Duration {
         self.before + self.since.map_or(Duration::ZERO, |s| s.elapsed())
     }
@@ -579,13 +590,7 @@ impl MinutesWindow {
         // The last call's names are not this one's.
         minutes_engine::glossary::set_names(&[]);
         self.start_preview(&staging, &note.language);
-        *imp.recording.borrow_mut() = Some(Recording {
-            staging,
-            note,
-            before: Duration::ZERO,
-            since: Some(Instant::now()),
-            speaking: Vec::new(),
-        });
+        *imp.recording.borrow_mut() = Some(Recording::new(staging, note, Some(Instant::now())));
         self.publish("recording", glib::real_time() / 1_000_000, 0.0);
         self.watch_teams();
         imp.content_page.set_title(&title);
@@ -777,14 +782,8 @@ impl MinutesWindow {
         imp.recovery_banner.set_revealed(false);
         imp.content_page.set_title(&note.title);
         imp.split_view.set_show_content(true);
-        self.write_up(Recording {
-            staging,
-            note,
-            before: Duration::ZERO,
-            since: None,
-            // Found after a crash: who spoke then is not known.
-            speaking: Vec::new(),
-        });
+        // Found after a crash: who spoke then is not known.
+        self.write_up(Recording::new(staging, note, None));
     }
 
     /// Saves the audio of a recording and writes its transcript, showing how
