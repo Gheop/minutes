@@ -114,77 +114,63 @@ pub fn export_audio(mic_raw: &Path, system_raw: &Path, out: &Path, format: Forma
         return true; // nothing was recorded
     }
 
-    let rate = RATE.to_string();
-    let channels = CHANNELS.to_string();
-    let input = |path: &Path| -> Vec<String> {
-        ["-f", "s16le", "-ar", &rate, "-ac", &channels, "-i"]
-            .iter()
-            .map(|s| s.to_string())
-            .chain([path.to_string_lossy().into_owned()])
-            .collect()
-    };
     let to_mono = "pan=mono|c0=0.5*c0+0.5*c1";
-    let target = |name: &str| out.join(name).to_string_lossy().into_owned();
     let mic_gain = format!("volume={:.1}dB", speech_gain_db(mic_raw));
     let system_gain = format!("volume={:.1}dB", speech_gain_db(system_raw));
     let limit = "alimiter=limit=0.9:level=disabled";
-
-    let jobs: Vec<Vec<String>> = match format {
+    let commands = match format {
         Format::Separate => vec![
-            [
-                input(mic_raw),
-                vec!["-af".into(), format!("{to_mono},{mic_gain},{limit}")],
-                strings(&["-c:a", "libopus", "-b:a", "64k"]),
-                vec![target("mic.ogg")],
-            ]
-            .concat(),
-            [
-                input(system_raw),
-                vec!["-af".into(), format!("{system_gain},{limit}")],
-                strings(&["-c:a", "libopus", "-b:a", "96k"]),
-                vec![target("computer.ogg")],
-            ]
-            .concat(),
+            ffmpeg(
+                &[mic_raw],
+                &["-af", &format!("{to_mono},{mic_gain},{limit}")],
+                "64k",
+                &out.join("mic.ogg"),
+            ),
+            ffmpeg(
+                &[system_raw],
+                &["-af", &format!("{system_gain},{limit}")],
+                "96k",
+                &out.join("computer.ogg"),
+            ),
         ],
-        Format::Stereo => vec![
-            [
-                input(mic_raw),
-                input(system_raw),
-                vec![
-                    "-filter_complex".into(),
-                    format!(
-                        "[0]{to_mono},{mic_gain}[l];[1]{to_mono},{system_gain}[r];\
-                         [l][r]join=inputs=2:channel_layout=stereo,{limit}"
-                    ),
-                ],
-                strings(&["-c:a", "libopus", "-b:a", "96k"]),
-                vec![target("audio.ogg")],
-            ]
-            .concat(),
-        ],
-        Format::Mono => vec![
-            [
-                input(mic_raw),
-                input(system_raw),
-                vec![
-                    "-filter_complex".into(),
-                    format!(
-                        "[0]{to_mono},{mic_gain}[a];[1]{to_mono},{system_gain}[b];\
-                         [a][b]amix=inputs=2:normalize=0,{limit}"
-                    ),
-                ],
-                strings(&["-c:a", "libopus", "-b:a", "64k"]),
-                vec![target("audio.ogg")],
-            ]
-            .concat(),
-        ],
+        Format::Stereo | Format::Mono => {
+            // Both sides in one file: one to each ear, or mixed.
+            let (a, b, both, bitrate) = if format == Format::Stereo {
+                ("l", "r", "join=inputs=2:channel_layout=stereo", "96k")
+            } else {
+                ("a", "b", "amix=inputs=2:normalize=0", "64k")
+            };
+            let graph = format!(
+                "[0]{to_mono},{mic_gain}[{a}];[1]{to_mono},{system_gain}[{b}];[{a}][{b}]{both},{limit}"
+            );
+            let inputs = [mic_raw, system_raw];
+            vec![ffmpeg(
+                &inputs,
+                &["-filter_complex", &graph],
+                bitrate,
+                &out.join("audio.ogg"),
+            )]
+        }
     };
+    run_all(commands.into_iter())
+}
 
-    run_all(jobs.iter().map(|args| {
-        let mut command = Command::new("ffmpeg");
-        command.args(["-y", "-loglevel", "error"]).args(args);
+/// ffmpeg encoding the raw tracks `inputs`, through the arguments in
+/// `filter`, to Opus at `bitrate` in `target`.
+fn ffmpeg(inputs: &[&Path], filter: &[&str], bitrate: &str, target: &Path) -> Command {
+    let (rate, channels) = (RATE.to_string(), CHANNELS.to_string());
+    let mut command = Command::new("ffmpeg");
+    command.args(["-y", "-loglevel", "error"]);
+    for input in inputs {
         command
-    }))
+            .args(["-f", "s16le", "-ar", &rate, "-ac", &channels, "-i"])
+            .arg(input);
+    }
+    command
+        .args(filter)
+        .args(["-c:a", "libopus", "-b:a", bitrate])
+        .arg(target);
+    command
 }
 
 /// Runs the encoders side by side, each on its own core: one at a time took
@@ -213,35 +199,11 @@ pub fn export_tracks(mic_raw: &Path, system_raw: &Path, meeting_dir: &Path) -> b
     if std::fs::create_dir_all(meeting_dir.join(TRACKS_DIR)).is_err() {
         return false;
     }
-    let (rate, channels) = (RATE.to_string(), CHANNELS.to_string());
     run_all(
         [(mic_raw, mic), (system_raw, computer)]
             .into_iter()
-            .map(|(raw, target)| {
-                let mut command = Command::new("ffmpeg");
-                command
-                    .args([
-                        "-y",
-                        "-loglevel",
-                        "error",
-                        "-f",
-                        "s16le",
-                        "-ar",
-                        &rate,
-                        "-ac",
-                        &channels,
-                        "-i",
-                    ])
-                    .arg(raw)
-                    .args(["-ac", "1", "-c:a", "libopus", "-b:a", "48k"])
-                    .arg(target);
-                command
-            }),
+            .map(|(raw, target)| ffmpeg(&[raw], &["-ac", "1"], "48k", &target)),
     )
-}
-
-fn strings(items: &[&str]) -> Vec<String> {
-    items.iter().map(|s| s.to_string()).collect()
 }
 
 #[cfg(test)]
