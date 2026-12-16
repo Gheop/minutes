@@ -191,10 +191,6 @@ impl Source {
         self.inner.lock().unwrap().muted = muted;
     }
 
-    pub fn is_muted(&self) -> bool {
-        self.inner.lock().unwrap().muted
-    }
-
     pub fn set_paused(&self, paused: bool) {
         let mut inner = self.inner.lock().unwrap();
         inner.paused = paused;
@@ -219,10 +215,6 @@ impl Source {
     /// How long the device has sent nothing: a headset asleep or taken off.
     pub fn silent_for(&self) -> Duration {
         self.inner.lock().unwrap().last_data.elapsed()
-    }
-
-    pub fn levels(&self) -> Vec<f32> {
-        self.inner.lock().unwrap().levels.iter().copied().collect()
     }
 
     /// The loudest of the last `n` peaks, so a short burst is not missed by a slower reader.
