@@ -230,13 +230,11 @@ impl MinutesWindow {
 
     fn setup(&self) {
         let imp = self.imp();
-        let names: Vec<String> = LANGUAGES
+        let names: gtk::StringList = LANGUAGES
             .iter()
             .map(|(code, _)| language_name(code))
             .collect();
-        imp.language_row.set_model(Some(&gtk::StringList::new(
-            &names.iter().map(String::as_str).collect::<Vec<_>>(),
-        )));
+        imp.language_row.set_model(Some(&names));
 
         // The notes go to the recording's folder as they are typed: a crash
         // loses none of them, and the transcript finds them there.
