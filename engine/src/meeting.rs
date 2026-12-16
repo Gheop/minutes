@@ -162,22 +162,23 @@ pub fn relabel(markdown: &str, from: &str, to: &str) -> String {
     if from == to {
         return markdown.to_owned();
     }
-    markdown
-        .lines()
-        .map(|line| {
-            match line
-                .strip_prefix("**[")
-                .and_then(|rest| rest.split_once("] "))
-            {
-                Some((time, rest)) if rest.starts_with(&format!("{from}:** ")) => {
-                    format!("**[{time}] {to}{}", &rest[from.len()..])
-                }
-                _ => line.to_owned(),
+    map_lines(markdown, |line| {
+        match line
+            .strip_prefix("**[")
+            .and_then(|rest| rest.split_once("] "))
+        {
+            Some((time, rest)) if rest.starts_with(&format!("{from}:** ")) => {
+                format!("**[{time}] {to}{}", &rest[from.len()..])
             }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-        + if markdown.ends_with('\n') { "\n" } else { "" }
+            _ => line.to_owned(),
+        }
+    })
+}
+
+/// `markdown` with each of its lines through `f`, its last line break kept.
+pub(crate) fn map_lines(markdown: &str, f: impl FnMut(&str) -> String) -> String {
+    let lines: Vec<String> = markdown.lines().map(f).collect();
+    lines.join("\n") + if markdown.ends_with('\n') { "\n" } else { "" }
 }
 
 /// The manifest's path for `title` inside `dir`.

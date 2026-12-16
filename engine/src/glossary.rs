@@ -54,19 +54,12 @@ pub fn apply(mut segments: Vec<Segment>) -> Vec<Segment> {
 /// `wrong` made `right` in the text of a transcript's lines, leaving the
 /// title, the times and the names alone.
 pub fn fix_markdown(markdown: &str, wrong: &str, right: &str) -> String {
-    let mut out: Vec<String> = markdown
-        .lines()
-        .map(|line| match line.split_once(":** ") {
-            Some((head, text)) if line.starts_with("**[") => {
-                format!("{head}:** {}", replace_words(text, wrong, right))
-            }
-            _ => line.to_owned(),
-        })
-        .collect();
-    if markdown.ends_with('\n') {
-        out.push(String::new());
-    }
-    out.join("\n")
+    crate::meeting::map_lines(markdown, |line| match line.split_once(":** ") {
+        Some((head, text)) if line.starts_with("**[") => {
+            format!("{head}:** {}", replace_words(text, wrong, right))
+        }
+        _ => line.to_owned(),
+    })
 }
 
 fn replace_words(text: &str, wrong: &str, right: &str) -> String {
