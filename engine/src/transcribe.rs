@@ -337,12 +337,11 @@ pub(crate) struct Region {
 pub(crate) const FRAME: usize = WHISPER_RATE * 30 / 1000;
 
 /// Frames of `track` with sound in them: above four times its own noise floor.
-fn active_frames(track: &[f32], frames: usize) -> Vec<bool> {
-    let energies: Vec<f32> = track.chunks(FRAME).map(rms).collect();
-    let mut sorted = energies.clone();
+fn active_frames(track: &[f32]) -> Vec<bool> {
+    let mut sorted: Vec<f32> = track.chunks(FRAME).map(rms).collect();
     sorted.sort_by(f32::total_cmp);
     let floor = sorted.get(sorted.len() / 10).copied().unwrap_or(0.0);
-    frames_above(track, frames, threshold_for(floor))
+    frames_above(track, sorted.len(), threshold_for(floor))
 }
 
 /// Four times the noise floor, a frame's level in 10 being below it.
@@ -362,17 +361,8 @@ fn frames_above(track: &[f32], frames: usize, threshold: f32) -> Vec<bool> {
 
 /// Finds the parts with sound in them, by frame energy against the noise floor.
 /// Generous padding keeps word edges intact.
-fn speech_regions(tracks: &[&[f32]], len: usize) -> Vec<Region> {
-    let frames = len.div_ceil(FRAME);
-    // Each track gets its own threshold: steady sound on one side (music, a
-    // fan, a noisy line) must not hide the speech on the other side.
-    let mut active = vec![false; frames];
-    for track in tracks {
-        for (a, on) in active.iter_mut().zip(active_frames(track, frames)) {
-            *a |= on;
-        }
-    }
-    regions_from(&active, len)
+fn speech_regions(track: &[f32]) -> Vec<Region> {
+    regions_from(&active_frames(track), track.len())
 }
 
 /// The parts of the (levelled) mic with your own voice in them. Through
@@ -382,8 +372,7 @@ fn speech_regions(tracks: &[&[f32]], len: usize) -> Vec<Region> {
 /// and only in runs of a few frames, so the gaps between their words do not
 /// let the echo through either.
 fn own_speech_regions(mic: &[f32], computer: &[f32]) -> Vec<Region> {
-    let frames = mic.len().div_ceil(FRAME);
-    own_speech_in(mic, computer, active_frames(mic, frames))
+    own_speech_in(mic, computer, active_frames(mic))
 }
 
 /// `own_speech_regions`, from the mic frames above its threshold.
@@ -1150,7 +1139,7 @@ pub fn transcribe_with(
     // otherwise lose the quieter one. The side of a line is then its track.
     let (mic, computer) = (level(mic, false), level(computer, true));
     let mic_regions = own_speech_regions(&mic, &computer);
-    let computer_regions = speech_regions(&[&computer], computer.len());
+    let computer_regions = speech_regions(&computer);
     if mic_regions.is_empty() && computer_regions.is_empty() {
         emit(events, Event::Progress(1.0));
         return Ok(empty(language));
@@ -1477,7 +1466,7 @@ pub fn transcribe_single(
     // On the track as brought up, when it was: on a faint file the raw one
     // stays under the threshold of speech except at its loudest. A loud one
     // turned down would lose its quiet words the same way.
-    let regions = speech_regions(&[if gain > 1.0 { &level } else { track }], level.len());
+    let regions = speech_regions(if gain > 1.0 { &level } else { track });
     if regions.is_empty() {
         emit(events, Event::Progress(1.0));
         return Ok(empty());
@@ -2355,7 +2344,7 @@ mod tests {
         );
         assert_eq!(
             ends(&computer_regions),
-            ends(&speech_regions(&[&levelled.1], levelled.1.len()))
+            ends(&speech_regions(&levelled.1))
         );
     }
 
