@@ -648,12 +648,11 @@ impl MinutesWindow {
         let Some(paused) = imp.recording.borrow().as_ref().map(|r| r.since.is_none()) else {
             return;
         };
-        let muted = imp.muted_here.get() || imp.teams.borrow().muted;
         let text = if paused {
             gettext("Paused")
         } else if imp.muted_here.get() {
             gettext("Recording, your microphone muted")
-        } else if muted {
+        } else if imp.teams.borrow().muted {
             gettext("Recording, your microphone muted as in Teams")
         } else if imp.mic_silent.get() {
             gettext("Recording, but your microphone sends nothing: a headset asleep or taken off?")
