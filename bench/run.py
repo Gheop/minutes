@@ -64,18 +64,12 @@ def parse(markdown):
 def best_mapping(votes, names):
     """Label -> truth speaker, one to one, by the most shared words or seconds."""
     labels = sorted(votes)
-    best, score = {}, -1
     if len(labels) <= len(names):
-        for perm in permutations(names, len(labels)):
-            s = sum(votes[l][p] for l, p in zip(labels, perm))
-            if s > score:
-                score, best = s, dict(zip(labels, perm))
+        pairings = (list(zip(labels, p)) for p in permutations(names, len(labels)))
     else:
-        for perm in permutations(labels, len(names)):
-            s = sum(votes[l][n] for l, n in zip(perm, names))
-            if s > score:
-                score, best = s, dict(zip(perm, names))
-    return best
+        pairings = (list(zip(p, names)) for p in permutations(labels, len(names)))
+    # max keeps the first of equal scores, as the bench always has.
+    return dict(max(pairings, key=lambda pairs: sum(votes[l][n] for l, n in pairs)))
 
 
 def overlaps(line, truth, margin=1.5):
