@@ -93,20 +93,10 @@ fn emit(events: &Events, event: Event) {
 pub fn load_track(path: &Path) -> Result<Vec<f32>, String> {
     if path.extension().is_some_and(|e| e == "raw") {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let frame = 2 * CHANNELS as usize;
-        let mono: Vec<f32> = bytes
-            .chunks_exact(frame)
-            .map(|f| {
-                let sum: f32 = f
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|s| f32::from(i16::from_le_bytes(*s)))
-                    .sum();
-                sum / CHANNELS as f32 / 32768.0
-            })
-            .collect();
-        Ok(downsample(&mono, RATE as usize / WHISPER_RATE))
+        Ok(downsample(
+            &raw_to_mono(&bytes),
+            RATE as usize / WHISPER_RATE,
+        ))
     } else {
         decode_with_ffmpeg(path)
     }
