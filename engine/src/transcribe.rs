@@ -2124,17 +2124,12 @@ fn language_name(code: &str) -> String {
 }
 
 pub fn to_markdown(title: &str, date: &str, transcript: &Transcript) -> String {
-    let mut out = format!("# {title}\n\n");
-    out += &format!("- **Date:** {date}\n");
-    out += &format!(
-        "- **Duration:** {}\n",
-        clock(transcript.duration_secs * 1000)
-    );
-    out += &format!(
-        "- **Language:** {}\n\n",
+    let mut out = format!(
+        "# {title}\n\n- **Date:** {date}\n- **Duration:** {}\n- **Language:** {}\n\n\
+         ## Transcript\n\n",
+        clock(transcript.duration_secs * 1000),
         language_name(&transcript.language)
     );
-    out += "## Transcript\n\n";
     if transcript.segments.is_empty() {
         out += "_No speech was recognized._\n";
     }
