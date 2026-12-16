@@ -335,7 +335,7 @@ impl Speakers {
 }
 
 /// A stretch with sound in it, in samples of the mix.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Region {
     /// Where the region starts, including some padding before the sound.
     pub(crate) start: usize,
@@ -459,10 +459,12 @@ struct Glued {
     map: Vec<(usize, Region)>,
 }
 
+/// Silence between two glued stretches: long enough for whisper to start a
+/// new segment at every join.
+const GAP: usize = WHISPER_RATE * 700 / 1000;
+
 impl Glued {
     fn new(mix: &[f32], regions: &[Region]) -> Self {
-        // Long enough for whisper to start a new segment at every join.
-        const GAP: usize = WHISPER_RATE * 700 / 1000;
         let mut samples = Vec::new();
         let mut map = Vec::new();
         for region in regions {
@@ -482,15 +484,22 @@ impl Glued {
 
     /// Speaker turns found in the glued buffer, moved to the real timeline.
     fn turns_on_timeline(&self, turns: Vec<crate::diarize::Turn>) -> Vec<crate::diarize::Turn> {
-        turns
-            .into_iter()
-            .map(|t| crate::diarize::Turn {
-                start_ms: self.locate(t.start_ms).0,
-                end_ms: self.locate(t.end_ms).0,
-                ..t
-            })
-            .collect()
+        turns_on_timeline(&self.map, turns)
     }
+}
+
+fn turns_on_timeline(
+    map: &[(usize, Region)],
+    turns: Vec<crate::diarize::Turn>,
+) -> Vec<crate::diarize::Turn> {
+    turns
+        .into_iter()
+        .map(|t| crate::diarize::Turn {
+            start_ms: locate(map, t.start_ms).0,
+            end_ms: locate(map, t.end_ms).0,
+            ..t
+        })
+        .collect()
 }
 
 fn locate(map: &[(usize, Region)], glued_ms: i64) -> (i64, usize) {
@@ -808,15 +817,46 @@ pub struct Ahead {
     sides: [AheadSide; 2],
     /// What "auto" turned out to be.
     detected: Option<String>,
+    /// The speaker model failed: the voices are left to the transcript.
+    deaf: bool,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
 struct AheadSide {
     done: usize,
     words: Vec<LocatedWord>,
+    /// The stretches transcribed so far, glued one after the other as the
+    /// engine got them, for the speaker model, and where each is on the
+    /// call's timeline.
+    heard: crate::nemotron::Stream,
+    map: Vec<(usize, Region)>,
+    /// The voices told apart on this side, on the call's timeline, once
+    /// found: empty when one voice was heard. None leaves it to the
+    /// transcript after Stop.
+    voices: Option<Vec<crate::diarize::Turn>>,
 }
 
 impl AheadSide {
+    /// Gives the speaker model `glued`, cut from the track from sample
+    /// `from` on, after what it was given, and keeps where it is.
+    fn glue(&mut self, glued: &Glued, from: usize) {
+        if !self.heard.is_empty() {
+            self.heard.push(&[0.0; GAP]);
+        }
+        let at = self.heard.len();
+        self.map.extend(glued.map.iter().map(|(offset, r)| {
+            (
+                at + offset,
+                Region {
+                    start: from + r.start,
+                    onset: from + r.onset,
+                    end: from + r.end,
+                },
+            )
+        }));
+        self.heard.push(&glued.samples);
+    }
+
     /// The text so far, whisper's context for what comes next.
     fn earlier(&self) -> String {
         let words: Vec<&str> = self.words.iter().map(|w| w.text.as_str()).collect();
@@ -857,11 +897,14 @@ impl Ahead {
     /// Transcribes the stretches of each side that have ended, once there
     /// are enough of them. `mic` and `computer` are the recording from sample
     /// `base` (at most `needs_from`) to `heard`; `levels` know all of it.
-    /// Says whether it transcribed anything.
+    /// Says whether it transcribed anything. With `voices`, the speaker
+    /// model also goes over what was transcribed, to tell the voices apart
+    /// by the end of the call (see `finish_voices`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn step(
         &mut self,
         engine: Engine,
+        mut voices: Option<&mut crate::nemotron::Model>,
         mic: &[f32],
         computer: &[f32],
         base: usize,
@@ -873,7 +916,16 @@ impl Ahead {
         let mut any = false;
         for side in 0..2 {
             any |= self.step_side(
-                side, engine, mic, computer, base, heard, levels, language, abort,
+                side,
+                engine,
+                voices.as_deref_mut(),
+                mic,
+                computer,
+                base,
+                heard,
+                levels,
+                language,
+                abort,
             )?;
         }
         Ok(any)
@@ -884,6 +936,7 @@ impl Ahead {
         &mut self,
         side: usize,
         engine: Engine,
+        voices: Option<&mut crate::nemotron::Model>,
         mic: &[f32],
         computer: &[f32],
         base: usize,
@@ -893,32 +946,10 @@ impl Ahead {
         abort: &Abort,
     ) -> Result<bool, String> {
         let done = self.sides[side].done;
-        let from = done / FRAME * FRAME;
-        if from < base || heard <= from + WHISPER_RATE {
+        let Some((from, track, regions)) = self.stretches(side, mic, computer, base, heard, levels)
+        else {
             return Ok(false);
-        }
-        // Found as `transcribe` finds them: your stretches are those where
-        // the mic is not only the other side leaking in.
-        let gains = [levels[0].gain(false), levels[1].gain(true)];
-        let window = |track: &[f32], side: usize| {
-            mix_with(&track[from - base..heard - base], gains[side], &[], 1.0)
         };
-        let threshold = threshold_for(levels[side].percentile(10) * gains[side]);
-        let (track, regions) = if side == 0 {
-            let (track, other) = (window(mic, 0), window(computer, 1));
-            let active = frames_above(&track, track.len().div_ceil(FRAME), threshold);
-            let regions = own_speech_in(&track, &other, active);
-            (track, regions)
-        } else {
-            let track = window(computer, 1);
-            let active = frames_above(&track, track.len().div_ceil(FRAME), threshold);
-            let regions = regions_from(&active, track.len());
-            (track, regions)
-        };
-        let regions: Vec<Region> = regions
-            .into_iter()
-            .filter(|r| from + r.start >= done)
-            .collect();
         if regions.is_empty() {
             // Nothing said since: no need to look back there.
             self.sides[side].done = done.max(heard - WHISPER_RATE);
@@ -965,7 +996,122 @@ impl Ahead {
                 }),
         );
         self.sides[side].done = from + last.end;
+        if let Some(model) = voices.filter(|_| !self.deaf) {
+            self.sides[side].glue(&glued, from);
+            self.listen(model, side, false, abort)?;
+        }
         Ok(true)
+    }
+
+    /// The stretches of `side` with sound in them from where it is
+    /// transcribed up to `heard`, in its track from sample `from` on, as
+    /// `transcribe` finds them; None while there is too little to look at.
+    fn stretches(
+        &self,
+        side: usize,
+        mic: &[f32],
+        computer: &[f32],
+        base: usize,
+        heard: usize,
+        levels: &[Levels; 2],
+    ) -> Option<(usize, Vec<f32>, Vec<Region>)> {
+        let done = self.sides[side].done;
+        let from = done / FRAME * FRAME;
+        if from < base || heard <= from + WHISPER_RATE {
+            return None;
+        }
+        // Your stretches are those where the mic is not only the other side
+        // leaking in.
+        let gains = [levels[0].gain(false), levels[1].gain(true)];
+        let window = |track: &[f32], side: usize| {
+            mix_with(&track[from - base..heard - base], gains[side], &[], 1.0)
+        };
+        let threshold = threshold_for(levels[side].percentile(10) * gains[side]);
+        let (track, regions) = if side == 0 {
+            let (track, other) = (window(mic, 0), window(computer, 1));
+            let active = frames_above(&track, track.len().div_ceil(FRAME), threshold);
+            let regions = own_speech_in(&track, &other, active);
+            (track, regions)
+        } else {
+            let track = window(computer, 1);
+            let active = frames_above(&track, track.len().div_ceil(FRAME), threshold);
+            let regions = regions_from(&active, track.len());
+            (track, regions)
+        };
+        let regions = regions
+            .into_iter()
+            .filter(|r| from + r.start >= done)
+            .collect();
+        Some((from, track, regions))
+    }
+
+    /// Runs the speaker model over what `side` has been given; with `last`,
+    /// to the end, and the voices found. A failure leaves the voices to the
+    /// transcript.
+    fn listen(
+        &mut self,
+        model: &mut crate::nemotron::Model,
+        side: usize,
+        last: bool,
+        abort: &Abort,
+    ) -> Result<(), String> {
+        let quiet = async_channel::unbounded().0;
+        let kept = &mut self.sides[side];
+        match model.advance(&mut kept.heard, last, &quiet, abort) {
+            Ok(()) => {}
+            Err(e) if e == CANCELLED => return Err(e),
+            Err(e) => {
+                crate::warn(format!("the voices are left for after the call: {e}"));
+                self.deaf = true;
+                return Ok(());
+            }
+        }
+        if last {
+            // As `voices` makes them: one voice heard is no turns.
+            let turns = crate::diarize::turns_from(&kept.heard.probabilities(), None);
+            kept.voices = Some(if turns.iter().any(|t| t.speaker > 0) {
+                turns_on_timeline(&kept.map, turns)
+            } else {
+                Vec::new()
+            });
+        }
+        Ok(())
+    }
+
+    /// At the end of the call, `heard` being where the recording stops:
+    /// the speaker model goes over what is left of each side, transcribed
+    /// or not, and the voices of each are found. Only when the model went
+    /// over the call as it went on (`step` with `voices`) and is less than
+    /// a few minutes behind: otherwise the transcript finds them, over the
+    /// whole call.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finish_voices(
+        &mut self,
+        model: &mut crate::nemotron::Model,
+        mic: &[f32],
+        computer: &[f32],
+        base: usize,
+        heard: usize,
+        levels: &[Levels; 2],
+        abort: &Abort,
+    ) -> Result<(), String> {
+        const MOST_BEHIND: usize = 300 * WHISPER_RATE;
+        for side in 0..2 {
+            if self.deaf {
+                return Ok(());
+            }
+            if let Some((from, track, regions)) =
+                self.stretches(side, mic, computer, base, heard, levels)
+            {
+                let left: usize = regions.iter().map(|r| r.end - r.start).sum();
+                if self.sides[side].heard.behind() + left > MOST_BEHIND {
+                    return Ok(());
+                }
+                self.sides[side].glue(&Glued::new(&track, &regions), from);
+            }
+            self.listen(model, side, true, abort)?;
+        }
+        Ok(())
     }
 
     /// How far each side is.
@@ -994,6 +1140,9 @@ impl Ahead {
                 "words": side.words.iter().map(|w| serde_json::json!([
                     w.text, w.start_ms, w.end_ms, w.region, w.onset_ms, w.segment, w.no_speech, w.sure,
                 ])).collect::<Vec<_>>(),
+                "voices": side.voices.as_ref().map(|turns| turns.iter().map(|t| serde_json::json!([
+                    t.start_ms, t.end_ms, t.speaker,
+                ])).collect::<Vec<_>>()),
             })
         };
         serde_json::json!({
@@ -1032,14 +1181,34 @@ impl Ahead {
                     })
                 })
                 .collect::<Option<Vec<_>>>()?;
+            // Absent: not found during the call.
+            let voices = match value.get("voices") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(turns) => Some(
+                    turns
+                        .as_array()?
+                        .iter()
+                        .map(|t| {
+                            Some(crate::diarize::Turn {
+                                start_ms: t[0].as_i64()?,
+                                end_ms: t[1].as_i64()?,
+                                speaker: usize::try_from(t[2].as_u64()?).ok()?,
+                            })
+                        })
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+            };
             Some(AheadSide {
                 done: usize::try_from(value["done"].as_u64()?).ok()?,
                 words,
+                voices,
+                ..AheadSide::default()
             })
         };
         Some(Ahead {
             sides: [side(&value["you"])?, side(&value["remote"])?],
             detected: value["detected"].as_str().map(str::to_owned),
+            deaf: false,
         })
     }
 }
@@ -1193,12 +1362,19 @@ pub fn transcribe_with(
                 .then(|| scope.spawn(move || load_whisper(&quiet, abort)));
         // `alone_at_mic = true`: your side is one person, you, however your
         // voice changes as you move or the room's sound mixes in.
+        // Found during the call, or now over the whole call.
+        let found = |side: usize| ahead.and_then(|a| a.sides[side].voices.clone());
         let local = if crate::models::config_value("alone_at_mic").as_deref() == Some("true") {
             Ok(Vec::new())
+        } else if let Some(turns) = found(0) {
+            Ok(turns)
         } else {
             voices(&mic, &mic_regions, events, abort)
         };
-        let remote = voices(&computer, &computer_regions, events, abort);
+        let remote = match found(1) {
+            Some(turns) => Ok(turns),
+            None => voices(&computer, &computer_regions, events, abort),
+        };
         let context = match (loading, &cohere) {
             (Some(loading), _) => {
                 if !loading.is_finished() {
@@ -2748,13 +2924,23 @@ mod tests {
                 AheadSide {
                     done: 320_000,
                     words: vec![word("Oui.", 900, 0, 0)],
+                    // One voice heard.
+                    voices: Some(Vec::new()),
+                    ..AheadSide::default()
                 },
                 AheadSide {
                     done: 640_000,
                     words: vec![word("Bonjour", 1200, 0, 0), word("à tous.", 1600, 0, 0)],
+                    voices: Some(vec![crate::diarize::Turn {
+                        start_ms: 1200,
+                        end_ms: 2000,
+                        speaker: 1,
+                    }]),
+                    ..AheadSide::default()
                 },
             ],
             detected: Some("fr".into()),
+            deaf: false,
         };
         let json = ahead.to_json("large-v3-turbo", "auto");
         let text = json.to_string();
@@ -2763,6 +2949,13 @@ mod tests {
             Ahead::from_json(&back, "large-v3-turbo", "auto"),
             Some(ahead.clone())
         );
+        // Kept before the voices were found during the call: left to the
+        // transcript.
+        let mut older = back.clone();
+        older["remote"].as_object_mut().unwrap().remove("voices");
+        let older = Ahead::from_json(&older, "large-v3-turbo", "auto").unwrap();
+        assert_eq!(older.sides[1].voices, None);
+        assert_eq!(older.sides[0].voices, Some(Vec::new()));
         assert_eq!(ahead.sides[1].next_numbers(), (1, 1));
         assert_eq!(ahead.sides[1].earlier(), "Bonjour à tous.");
         assert_eq!(ahead.needs_from(), 320_000 / FRAME * FRAME);
@@ -2826,6 +3019,12 @@ mod tests {
             (None, None) => unreachable!(),
         };
         let mut ahead = Ahead::default();
+        // The voices too, as the app finds them during the call, unless
+        // MINUTES_AHEAD_VOICES=after.
+        let mut voices = (std::env::var("MINUTES_AHEAD_VOICES").as_deref() != Ok("after"))
+            .then(crate::nemotron::present)
+            .flatten()
+            .map(|path| crate::nemotron::Model::load(&path).unwrap());
         let mut levels = [Levels::default(), Levels::default()];
         let (mut heard, mut during, mut passes) = (0, 0.0, 0);
         let length = mic.len().min(computer.len());
@@ -2837,7 +3036,15 @@ mod tests {
                 let started = Instant::now();
                 if ahead
                     .step(
-                        engine, &mic, &computer, 0, heard, &levels, &language, &abort,
+                        engine,
+                        voices.as_mut(),
+                        &mic,
+                        &computer,
+                        0,
+                        heard,
+                        &levels,
+                        &language,
+                        &abort,
                     )
                     .unwrap()
                 {
@@ -2846,7 +3053,24 @@ mod tests {
                 }
             }
         }
-        drop((context, cohere));
+        if let Some(model) = voices.as_mut() {
+            let started = Instant::now();
+            ahead
+                .finish_voices(model, &mic, &computer, 0, length, &levels, &abort)
+                .unwrap();
+            let count = |side: &AheadSide| {
+                side.voices
+                    .as_ref()
+                    .map(|v| v.iter().map(|t| t.speaker + 1).max().unwrap_or(1))
+            };
+            println!(
+                "voices finished {:.1} s after Stop: you {:?}, the other side {:?}",
+                started.elapsed().as_secs_f64(),
+                count(&ahead.sides[0]),
+                count(&ahead.sides[1])
+            );
+        }
+        drop((context, cohere, voices));
 
         let words = |transcript: &Transcript| -> Vec<String> {
             transcript
