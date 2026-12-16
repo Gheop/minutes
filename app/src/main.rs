@@ -95,11 +95,7 @@ fn main() -> glib::ExitCode {
     // later ones (the launcher, a notification) show the window.
     let quiet_start = Cell::new(background);
     app.connect_activate(move |app| {
-        let window = app
-            .windows()
-            .into_iter()
-            .find_map(|w| w.downcast::<window::MinutesWindow>().ok())
-            .unwrap_or_else(|| window::MinutesWindow::new(app));
+        let window = window_of(app);
         if quiet_start.replace(false) {
             return;
         }
@@ -155,20 +151,13 @@ fn add_outside_actions(app: &adw::Application) {
     // Whether you muted your microphone in Minutes.
     let mute = gtk::gio::SimpleAction::new_stateful("mute", None, &false.to_variant());
     app.add_action(&mute);
-    // The window may be hidden (Minutes in the background): no active window then.
-    let window = |app: &adw::Application| {
-        app.windows()
-            .into_iter()
-            .find_map(|w| w.downcast::<window::MinutesWindow>().ok())
-            .unwrap_or_else(|| window::MinutesWindow::new(app))
-    };
     for name in ["record", "pause", "stop", "copy-preview", "mute-mic"] {
         let action = gtk::gio::SimpleAction::new(name, None);
         action.connect_activate(glib::clone!(
             #[weak]
             app,
             move |_, _| {
-                let window = window(&app);
+                let window = window_of(&app);
                 window.present();
                 let _ = WidgetExt::activate_action(&window, &format!("win.{name}"), None);
             }
@@ -180,7 +169,7 @@ fn add_outside_actions(app: &adw::Application) {
         #[weak]
         app,
         move |_, folder| {
-            let window = window(&app);
+            let window = window_of(&app);
             if let Some(folder) = folder.and_then(|f| f.str()) {
                 window.show_meeting(std::path::Path::new(folder));
             }
@@ -188,6 +177,15 @@ fn add_outside_actions(app: &adw::Application) {
         }
     ));
     app.add_action(&open);
+}
+
+/// The window, made when there is none yet. It may be hidden (Minutes in
+/// the background): there is no active window then.
+fn window_of(app: &adw::Application) -> window::MinutesWindow {
+    app.windows()
+        .into_iter()
+        .find_map(|w| w.downcast::<window::MinutesWindow>().ok())
+        .unwrap_or_else(|| window::MinutesWindow::new(app))
 }
 
 /// With `MINUTES_SCREENSHOT=file.png`, renders the window into that file once
