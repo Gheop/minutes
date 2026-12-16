@@ -1899,17 +1899,11 @@ fn fill_summary(into: &gtk::Box, markdown: &str, notes: Option<&str>) {
         let trimmed = line.trim();
         if let Some(title) = trimmed.strip_prefix("## ") {
             sections.push((title.trim().to_owned(), Vec::new()));
-        } else if trimmed.is_empty() || trimmed.starts_with("# ") {
-            continue;
-        } else {
-            if sections.is_empty() {
-                sections.push((String::new(), Vec::new()));
+        } else if !trimmed.is_empty() && !trimmed.starts_with("# ") {
+            match sections.last_mut() {
+                Some((_, lines)) => lines.push(line.to_owned()),
+                None => sections.push((String::new(), vec![line.to_owned()])),
             }
-            sections
-                .last_mut()
-                .expect("a section")
-                .1
-                .push(line.to_owned());
         }
     }
     if let Some(notes) = notes {
