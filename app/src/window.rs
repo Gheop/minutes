@@ -420,17 +420,18 @@ impl MinutesWindow {
     /// the seconds are the Unix time the recording would have started without
     /// its pauses, so a clock can run from it; while paused, the time recorded.
     fn publish(&self, state: &str, seconds: i64, progress: f64) {
-        let Some(action) = self
-            .application()
-            .and_then(|app| app.lookup_action("status"))
-            .and_downcast::<gio::SimpleAction>()
-        else {
+        let Some(action) = self.app_action("status") else {
             return;
         };
         let status = (state, seconds, progress).to_variant();
         if action.state().as_ref() != Some(&status) {
             action.set_state(&status);
         }
+    }
+
+    /// One of the actions `main` adds to the application for the outside.
+    fn app_action(&self, name: &str) -> Option<gio::SimpleAction> {
+        self.application()?.lookup_action(name).and_downcast()
     }
 
     /// The mic and the computer audio, started when they are not listened to yet.
@@ -1290,11 +1291,7 @@ impl MinutesWindow {
 
     /// `app.mute`: whether you muted your microphone here, for the Shell extension.
     fn publish_mute(&self, muted: bool) {
-        if let Some(action) = self
-            .application()
-            .and_then(|app| app.lookup_action("mute"))
-            .and_downcast::<gio::SimpleAction>()
-        {
+        if let Some(action) = self.app_action("mute") {
             action.set_state(&muted.to_variant());
         }
     }
@@ -1475,11 +1472,7 @@ impl MinutesWindow {
     /// The last lines of the preview, for the Shell extension: `app.live`
     /// holds (time, speaker, text) for each.
     fn publish_live(&self) {
-        let Some(action) = self
-            .application()
-            .and_then(|app| app.lookup_action("live"))
-            .and_downcast::<gio::SimpleAction>()
-        else {
+        let Some(action) = self.app_action("live") else {
             return;
         };
         let live = self.imp().live.borrow();
