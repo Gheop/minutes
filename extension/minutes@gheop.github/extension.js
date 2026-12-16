@@ -83,25 +83,18 @@ class MinutesIndicator extends PanelMenu.Button {
     _connect(connection) {
         this._disconnect();
         this._actions = Gio.DBusActionGroup.get(connection, BUS_NAME, OBJECT_PATH);
-        this._actionsSignal = this._actions.connect('action-state-changed', (_group, name, state) => {
-            if (name === 'status')
-                this._setStatus(state);
-            else if (name === 'live')
-                this._setLines(state);
-            else if (name === 'mute')
-                this._setMuted(state);
-        });
-        this._addedSignal = this._actions.connect('action-added', (_group, name) => {
-            if (name === 'status')
-                this._setStatus(this._actions.get_action_state('status'));
-            else if (name === 'live')
-                this._setLines(this._actions.get_action_state('live'));
-            else if (name === 'mute')
-                this._setMuted(this._actions.get_action_state('mute'));
-        });
+        this._actionsSignal = this._actions.connect('action-state-changed',
+            (_group, name, state) => this._apply(name, state));
+        this._addedSignal = this._actions.connect('action-added', (_group, name) => this._apply(name));
         // The group describes its actions on first use; this asks for them.
         this._actions.list_actions();
-        this._setStatus(this._actions.get_action_state('status'));
+        this._apply('status');
+    }
+
+    /** Takes in a state Minutes publishes: `status`, `live` or `mute`; read now when not given. */
+    _apply(name, state) {
+        const set = {status: this._setStatus, live: this._setLines, mute: this._setMuted}[name];
+        set?.call(this, state === undefined ? this._actions.get_action_state(name) : state);
     }
 
     _disconnect() {
