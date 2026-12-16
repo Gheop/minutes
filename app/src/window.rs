@@ -956,9 +956,7 @@ impl MinutesWindow {
                     .collect()
             })
             .unwrap_or_default();
-        dirs.sort();
-        dirs.reverse();
-        let mut shown = 0;
+        dirs.sort_by(|a, b| b.cmp(a));
         for dir in dirs {
             let Some((_, manifest)) = meeting::open(&dir) else {
                 continue;
@@ -970,10 +968,10 @@ impl MinutesWindow {
                 .build();
             unsafe { row.set_data("dir", dir) };
             imp.meetings.append(&row);
-            shown += 1;
         }
+        let empty = imp.meetings.first_child().is_none();
         imp.sidebar_stack
-            .set_visible_child_name(if shown == 0 { "empty" } else { "list" });
+            .set_visible_child_name(if empty { "empty" } else { "list" });
     }
 
     pub fn show_meeting(&self, dir: &Path) {
