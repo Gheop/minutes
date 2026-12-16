@@ -216,12 +216,6 @@ pub fn save_speaking(dir: &std::path::Path, speaking: &Speaking) -> std::io::Res
     )
 }
 
-/// What `save_speaking` wrote in `dir`, if anything.
-pub fn read_speaking(dir: &std::path::Path) -> Option<Vec<(i64, Vec<String>)>> {
-    let text = std::fs::read_to_string(dir.join(SPEAKING_FILE)).ok()?;
-    serde_json::from_str(&text).ok()
-}
-
 /// The one person Teams showed speaking during most of `start_ms..end_ms`:
 /// lit in at least half of the samples where someone was. The outline lags
 /// the voice a little, so the end is stretched by half a second.
@@ -287,6 +281,12 @@ fn name_in_avatar(label: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What `save_speaking` wrote in `dir`, if anything.
+    fn read_speaking(dir: &std::path::Path) -> Option<Vec<(i64, Vec<String>)>> {
+        let text = std::fs::read_to_string(dir.join(SPEAKING_FILE)).ok()?;
+        serde_json::from_str(&text).ok()
+    }
 
     /// As read during a two-person test call on 2026-09-26.
     fn call() -> serde_json::Value {
