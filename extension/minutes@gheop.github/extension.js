@@ -187,14 +187,9 @@ class MinutesIndicator extends PanelMenu.Button {
     }
 
     destroy() {
-        if (this._tick) {
-            GLib.source_remove(this._tick);
-            this._tick = 0;
-        }
-        if (this._scroll) {
-            GLib.source_remove(this._scroll);
-            this._scroll = 0;
-        }
+        for (const source of [this._tick, this._scroll].filter(Boolean))
+            GLib.source_remove(source);
+        this._tick = this._scroll = 0;
         Gio.bus_unwatch_name(this._watch);
         this._disconnect();
         super.destroy();
