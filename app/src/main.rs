@@ -138,19 +138,15 @@ fn main() -> glib::ExitCode {
 /// `pause`, `stop`, `mute-mic`, `copy-preview` and `open-meeting` (a folder)
 /// for the window.
 fn add_outside_actions(app: &adw::Application) {
-    let status =
-        gtk::gio::SimpleAction::new_stateful("status", None, &("idle", 0i64, 0.0f64).to_variant());
-    app.add_action(&status);
-    // The last lines of the preview while recording: (time, speaker, text).
-    let live = gtk::gio::SimpleAction::new_stateful(
-        "live",
-        None,
-        &Vec::<(String, String, String)>::new().to_variant(),
-    );
-    app.add_action(&live);
-    // Whether you muted your microphone in Minutes.
-    let mute = gtk::gio::SimpleAction::new_stateful("mute", None, &false.to_variant());
-    app.add_action(&mute);
+    for (name, state) in [
+        ("status", ("idle", 0i64, 0.0f64).to_variant()),
+        // The last lines of the preview while recording: (time, speaker, text).
+        ("live", Vec::<(String, String, String)>::new().to_variant()),
+        // Whether you muted your microphone in Minutes.
+        ("mute", false.to_variant()),
+    ] {
+        app.add_action(&gtk::gio::SimpleAction::new_stateful(name, None, &state));
+    }
     for name in ["record", "pause", "stop", "copy-preview", "mute-mic"] {
         let action = gtk::gio::SimpleAction::new(name, None);
         action.connect_activate(glib::clone!(
