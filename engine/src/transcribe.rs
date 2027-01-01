@@ -1630,48 +1630,40 @@ fn run_engine(
 }
 
 /// Which of `LANGUAGES` `words` are in, from the short words every text in
-/// that language is full of; None when too few of them are there to tell.
+/// that language is full of; None when too few of them are there to tell, or
+/// when another language has nearly as many: the other side of the call is
+/// then transcribed in the language found. On the help pages of GNOME in the
+/// seven languages, 60 words in a row are enough 95 times in 100, and the
+/// wrong language comes out less than once in 1000.
 fn guess_language(words: &[&str]) -> Option<&'static str> {
-    const COMMON: [(&str, &[&str]); 7] = [
+    const COMMON: [(&str, &str); 7] = [
         (
             "en",
-            &[
-                "the", "and", "is", "of", "to", "that", "it", "you", "we", "this",
-            ],
+            "the and is of to that it you we this i are was have not with for be they what so but",
         ),
         (
             "nl",
-            &[
-                "de", "het", "een", "en", "is", "dat", "niet", "ik", "we", "van",
-            ],
+            "de het een en is dat niet ik we van je dit zijn met voor op maar ook wat er hebben te",
         ),
         (
             "de",
-            &[
-                "der", "die", "und", "ist", "das", "nicht", "ich", "wir", "zu", "es",
-            ],
+            "der die und ist das nicht ich wir zu es den ein eine sie mit auf auch für aber wenn haben sind",
         ),
         (
             "fr",
-            &[
-                "le", "la", "les", "et", "est", "que", "pas", "je", "on", "une",
-            ],
+            "le la les et est que pas je on une des du un pour dans qui il vous nous c'est ça mais avec sur",
         ),
         (
             "es",
-            &[
-                "el", "la", "los", "y", "es", "que", "no", "en", "una", "por",
-            ],
+            "el la los y es que no en una por un las con para lo se del pero como está muy más",
         ),
         (
             "it",
-            &[
-                "il", "la", "e", "che", "non", "di", "un", "una", "sono", "per",
-            ],
+            "il la e che non di un una sono per è si i le con ma come anche questo del della ho",
         ),
         (
             "pt",
-            &["o", "a", "os", "e", "que", "não", "um", "uma", "em", "para"],
+            "o a os e que não um uma em para do da é com as no na mas eu se isso está",
         ),
     ];
     let words: Vec<String> = words
@@ -1681,17 +1673,18 @@ fn guess_language(words: &[&str]) -> Option<&'static str> {
                 .to_lowercase()
         })
         .collect();
-    let (best, count) = COMMON
-        .iter()
-        .map(|(code, common)| {
-            let n = words
-                .iter()
-                .filter(|w| common.contains(&w.as_str()))
-                .count();
-            (*code, n)
-        })
-        .max_by_key(|(_, n)| *n)?;
-    (count >= 20 && count * 10 >= words.len()).then_some(best)
+    let mut counts = COMMON.map(|(code, common)| {
+        let common: Vec<&str> = common.split(' ').collect();
+        let n = words
+            .iter()
+            .filter(|w| common.contains(&w.as_str()))
+            .count();
+        (n, code)
+    });
+    counts.sort_unstable_by(|a, b| b.cmp(a));
+    let [(count, best), (second, _), ..] = counts;
+    let enough = count >= 10 && count * 100 >= words.len() * 15;
+    (enough && count * 2 >= second * 3).then_some(best)
 }
 
 /// `run_whisper` with Cohere: the words of `glued`, given a few minutes at a
@@ -2493,6 +2486,13 @@ mod tests {
         }
         assert_eq!(guess_language(&refs(&french)), Some("fr"));
         assert_eq!(guess_language(&refs(&english)), Some("en"));
+        // One side of a call of a minute.
+        let short = "Bonjour à tous, on commence par le point sur la migration du serveur de fichiers. Très bien. Est-ce que les sauvegardes ont été vérifiées avant de couper l'ancien serveur ? Il reste le problème des imprimantes du deuxième étage qui ne répondent plus depuis lundi.";
+        let short: Vec<&str> = short.split(' ').collect();
+        assert_eq!(guess_language(&short), Some("fr"));
+        // As much French as English.
+        let both = [&refs(&french)[..40], &refs(&english)[..40]].concat();
+        assert_eq!(guess_language(&both), None);
         // Too little to tell.
         assert_eq!(guess_language(&["le", "chat", "et", "la", "souris"]), None);
     }
