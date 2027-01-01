@@ -32,14 +32,19 @@ pub fn turns(
     let _ = events.send_blocking(Event::Progress(0.0));
     let mut model = crate::nemotron::Model::load(&path)?;
     let probs = model.probabilities(samples, events, abort)?;
-    let raw = segments(&probs, 8);
+    Ok(turns_from(&probs, speakers))
+}
+
+/// The turns in the probabilities `nemotron` gives.
+pub fn turns_from(probs: &[f32], speakers: Option<usize>) -> Vec<Turn> {
+    let raw = segments(probs, 8);
     let raw = match speakers {
         Some(n) => keep_largest(raw, n),
         // Voices heard for only a few seconds are almost always one of the
         // others on a bad moment (a cough, a laugh, crosstalk).
         None => absorb_small_clusters(raw),
     };
-    Ok(renumber(raw))
+    renumber(raw)
 }
 
 /// Stretches where a speaker's probability is over one half, in ms. A frame
