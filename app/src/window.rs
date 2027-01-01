@@ -778,7 +778,7 @@ impl MinutesWindow {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .and_then(|n| n.parse().ok())
-                .unwrap_or_else(|| glib::real_time() / 1_000_000),
+                .unwrap_or(glib::real_time() / 1_000_000),
             format: Format::Mono,
             language: "auto".into(),
             names: Vec::new(),
